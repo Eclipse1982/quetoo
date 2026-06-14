@@ -185,6 +185,7 @@ cvar_t *g_show_attacker_stats;
 cvar_t *g_spawn_farthest;
 cvar_t *g_spectator_chat;
 cvar_t *g_teams;
+cvar_t *g_time_count_up;
 cvar_t *g_time_limit;
 cvar_t *g_weapon_respawn_time;
 cvar_t *g_weapon_stay;
@@ -1146,6 +1147,7 @@ void G_Init(void) {
   g_spectator_chat = gi.AddCvar("g_spectator_chat", "1", CVAR_SERVER_INFO, "If enabled, spectators can only talk to other spectators.");
   g_teams = gi.AddCvar("g_teams", "0", CVAR_SERVER_INFO, "Enables teams-based play.");
   g_techs = gi.AddCvar("g_techs", "default", CVAR_SERVER_INFO, "Whether to allow techs or not. \"default\" only allows techs in CTF; 1 is always allow, 0 is never allow.");
+  g_time_count_up = gi.AddCvar("g_time_count_up", "0", CVAR_SERVER_INFO, "If enabled, the match timer counts up (elapsed time) instead of down toward the time limit.");
   g_time_limit = gi.AddCvar("g_time_limit", "20", CVAR_SERVER_INFO, "The time limit per level in minutes.");
   g_weapon_respawn_time = gi.AddCvar("g_weapon_respawn_time", "5", CVAR_SERVER_INFO, "Weapon respawn interval in seconds.");
   g_weapon_stay = gi.AddCvar("g_weapon_stay", "0", CVAR_SERVER_INFO, "If enabled, weapons will remain when picked up rather than respawn with delay.");
@@ -1205,7 +1207,9 @@ void G_RunTimers(void) {
       G_EndLevel();
       return;
     }
-    time = g_level.time_limit - g_level.time; // count down
+    if (!g_time_count_up->integer) {
+      time = g_level.time_limit - g_level.time; // count down
+    }
   }
 
   if (g_level.frame_num % QUETOO_TICK_RATE == 0) { // send time updates once per second
