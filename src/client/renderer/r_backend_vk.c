@@ -35,28 +35,65 @@
 static SDL_Window *r_vk_window;
 
 /**
- * @brief Initializes the Vulkan backend: creates a Vulkan-capable window and
- * brings up the device. Logging of the selected GPU happens in `R_Vk_Init`.
+ * @brief Initializes the Vulkan backend: creates a Vulkan-capable window, brings up
+ * the device (instance / surface / device), and the swapchain + present machinery.
+ * The window flags / size mirror `R_GL_CreateContext`, swapping `SDL_WINDOW_OPENGL`
+ * for `SDL_WINDOW_VULKAN` and dropping all `SDL_GL_*` attribute / context setup.
+ * Logging of the selected GPU happens in `R_Vk_Init`.
  */
 static void R_VK_Init(void) {
 
-  int32_t w = r_window_width->integer ?: 1024;
-  int32_t h = r_window_height->integer ?: 768;
+  Com_Print("Vulkan video initialization...\n");
 
-  r_vk_window = SDL_CreateWindow(PACKAGE_STRING, w, h,
-                                 SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  // mirror R_GL_CreateContext window-size / flag logic on the primary display
+  const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+
+  SDL_Rect bounds;
+  SDL_GetDisplayUsableBounds(display, &bounds);
+
+  int32_t w = bounds.w;
+  int32_t h = bounds.h;
+
+  SDL_WindowFlags window_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
+  switch (r_fullscreen->integer) {
+    case 0:
+      window_flags |= SDL_WINDOW_RESIZABLE;
+      w = r_window_width->integer ?: w;
+      h = r_window_height->integer ?: h;
+      break;
+    case 1:
+      window_flags |= SDL_WINDOW_BORDERLESS;
+      break;
+    case 2:
+      window_flags |= SDL_WINDOW_FULLSCREEN;
+      w = r_fullscreen_width->integer ?: w;
+      h = r_fullscreen_height->integer ?: h;
+      break;
+  }
+
+  r_vk_window = SDL_CreateWindow(PACKAGE_STRING, w, h, window_flags);
   if (r_vk_window == NULL) {
     Com_Error(ERROR_FATAL, "Failed to create Vulkan window: %s\n", SDL_GetError());
   }
 
+  SDL_SyncWindow(r_vk_window);
+
   R_Vk_Init(r_vk_window);
+  R_Vk_InitSwapchain(r_vk_window);
 }
 
 /**
- * @brief Shuts down the Vulkan backend, tearing down the device and window.
+ * @brief Shuts down the Vulkan backend, tearing down the swapchain, device and
+ * window. `vkDeviceWaitIdle` ensures no frame is in flight before destruction.
  */
 static void R_VK_Shutdown(void) {
 
+  if (r_vk.device) {
+    vkDeviceWaitIdle(r_vk.device);
+  }
+
+  R_Vk_DestroySwapchain();
   R_Vk_Shutdown();
 
   if (r_vk_window) {
@@ -65,7 +102,9 @@ static void R_VK_Shutdown(void) {
   }
 }
 
-// Per-frame entry points: no-ops until the swapchain / present path lands (Task 3).
+// Per-frame entry points. The clear/present cycle lives entirely in EndFrame via
+// R_Vk_DrawClear (acquire → clear render pass → submit → present); BeginFrame and
+// the view-draw hooks are no-ops until real geometry recording lands.
 
 static void R_VK_BeginFrame(void) {}
 
@@ -75,11 +114,21 @@ static void R_VK_DrawMainView(r_view_t *view) {}
 
 static void R_VK_DrawPost(const r_view_t *view) {}
 
-static void R_VK_EndFrame(void) {}
+/**
+ * @brief Presents a single dark-slate cleared frame.
+ */
+static void R_VK_EndFrame(void) {
+  R_Vk_DrawClear(0.05f, 0.05f, 0.08f);
+}
 
 static void R_VK_InitView(r_view_t *view) {}
 
-static void R_VK_UpdateContext(void) {}
+/**
+ * @brief Rebuilds the swapchain to match the current window size (e.g. on resize).
+ */
+static void R_VK_UpdateContext(void) {
+  R_Vk_RecreateSwapchain();
+}
 
 // Resource entry points. The resource ones allocate a non-NULL `backend`
 // sentinel so the engine does not NULL-deref on the opaque handle.
