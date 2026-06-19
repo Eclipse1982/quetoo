@@ -168,3 +168,8 @@ r_framebuffer_t R_GL_CreateFramebuffer(int32_t width, int32_t height, int32_t at
 void R_GL_DestroyFramebuffer(r_framebuffer_t *framebuffer);
 void R_GL_BindFont(const char *name, int32_t *cw, int32_t *ch);
 int32_t R_GL_StringWidth(const char *s);
+void R_GL_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color);
+void R_GL_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color);
+void R_GL_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color);
+size_t R_GL_Draw2DString(int32_t x, int32_t y, const char *s, const color_t color);
+void R_GL_Draw2DLines(const int32_t *points, size_t count, const color_t color);

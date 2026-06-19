@@ -113,6 +113,31 @@ typedef struct r_backend_s {
    * @brief Returns the rendered pixel width of the string using the active font.
    */
   int32_t (*StringWidth)(const char *s);
+
+  /**
+   * @brief Draws a solid color rectangle at the specified screen position.
+   */
+  void (*Draw2DFill)(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color);
+
+  /**
+   * @brief Draws a 2D image or atlas image at the specified screen rectangle.
+   */
+  void (*Draw2DImage)(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color);
+
+  /**
+   * @brief Draws a framebuffer color attachment as a 2D image at the specified screen rectangle.
+   */
+  void (*Draw2DFramebuffer)(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color);
+
+  /**
+   * @brief Draws a null-terminated string at the specified screen position.
+   */
+  size_t (*Draw2DString)(int32_t x, int32_t y, const char *s, const color_t color);
+
+  /**
+   * @brief Draws a polyline through the given screen-space point list.
+   */
+  void (*Draw2DLines)(const int32_t *points, size_t count, const color_t color);
 } r_backend_t;
 
 /**

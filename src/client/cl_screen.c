@@ -109,7 +109,7 @@ static void Cl_DrawNetGraph(void) {
     x = r_context.w - i;
     y = r_context.h - NET_GRAPH_Y;
 
-    const GLint points[4] = { x, y, x, y - h };
+    const int32_t points[4] = { x, y, x, y - h };
     R_Draw2DLines(points, 2, net_graph_samples[j].color);
   }
 }

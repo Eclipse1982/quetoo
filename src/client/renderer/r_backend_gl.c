@@ -40,6 +40,11 @@ static r_backend_t r_backend_gl = {
   .DestroyFramebuffer = R_GL_DestroyFramebuffer,
   .BindFont = R_GL_BindFont,
   .StringWidth = R_GL_StringWidth,
+  .Draw2DFill = R_GL_Draw2DFill,
+  .Draw2DImage = R_GL_Draw2DImage,
+  .Draw2DFramebuffer = R_GL_Draw2DFramebuffer,
+  .Draw2DString = R_GL_Draw2DString,
+  .Draw2DLines = R_GL_Draw2DLines,
 };
 
 r_backend_t *r_backend = &r_backend_gl;

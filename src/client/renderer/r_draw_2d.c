@@ -293,10 +293,17 @@ int32_t R_StringWidth(const char *s) {
 }
 
 /**
+ * @brief GL implementation: draws a null-terminated string at the specified screen position.
+ */
+size_t R_GL_Draw2DString(int32_t x, int32_t y, const char *s, const color_t color) {
+  return R_Draw2DSizedString(x, y, s, UINT16_MAX, UINT16_MAX, color);
+}
+
+/**
  * @brief Draws a null-terminated string at the specified screen position.
  */
 size_t R_Draw2DString(int32_t x, int32_t y, const char *s, const color_t color) {
-  return R_Draw2DSizedString(x, y, s, UINT16_MAX, UINT16_MAX, color);
+  return r_backend->Draw2DString(x, y, s, color);
 }
 
 /**
@@ -344,7 +351,7 @@ size_t R_Draw2DSizedString(GLint x, GLint y, const char *s, size_t len, size_t s
 
       const r_image_t *emoji = R_LoadImage(path, IMG_PIC) ?: r_draw_2d.null_texture;
 
-      R_Draw2DImage(x, y, r_draw_2d.font->char_height, r_draw_2d.font->char_height, emoji, color_white);
+      R_GL_Draw2DImage(x, y, r_draw_2d.font->char_height, r_draw_2d.font->char_height, emoji, color_white);
       x += r_draw_2d.font->char_height;
 
       i += 2;
@@ -424,9 +431,9 @@ void R_SetClippingFrame(GLint x, GLint y, GLint w, GLint h) {
 }
 
 /**
- * @brief Draws a 2D image or atlas image at the specified screen rectangle.
+ * @brief GL implementation: draws a 2D image or atlas image at the specified screen rectangle.
  */
-void R_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color) {
+void R_GL_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color) {
 
   if (image == NULL) {
     Com_Warn("NULL image\n");
@@ -472,9 +479,16 @@ void R_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *
 }
 
 /**
- * @brief Draws a framebuffer color attachment as a 2D image at the specified screen rectangle.
+ * @brief Draws a 2D image or atlas image at the specified screen rectangle.
  */
-void R_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color) {
+void R_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color) {
+  r_backend->Draw2DImage(x, y, w, h, image, color);
+}
+
+/**
+ * @brief GL implementation: draws a framebuffer color attachment as a 2D image at the specified screen rectangle.
+ */
+void R_GL_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color) {
 
   if (framebuffer == NULL) {
     Com_Warn("NULL framebuffer\n");
@@ -515,10 +529,16 @@ void R_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_fra
 }
 
 /**
- * @brief The color can be specified as an index into the palette with positive alpha
- * value for a, or as an RGBA value (32 bit) by passing -1.0 for a.
+ * @brief Draws a framebuffer color attachment as a 2D image at the specified screen rectangle.
  */
-void R_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color) {
+void R_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color) {
+  r_backend->Draw2DFramebuffer(x, y, w, h, framebuffer, color);
+}
+
+/**
+ * @brief GL implementation: draws a solid color rectangle at the specified screen position.
+ */
+void R_GL_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color) {
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
@@ -546,9 +566,17 @@ void R_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t colo
 }
 
 /**
- * @brief Draws a polyline through the given screen-space point list.
+ * @brief The color can be specified as an index into the palette with positive alpha
+ * value for a, or as an RGBA value (32 bit) by passing -1.0 for a.
  */
-void R_Draw2DLines(const GLint *points, size_t count, const color_t color) {
+void R_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color) {
+  r_backend->Draw2DFill(x, y, w, h, color);
+}
+
+/**
+ * @brief GL implementation: draws a polyline through the given screen-space point list.
+ */
+void R_GL_Draw2DLines(const int32_t *points, size_t count, const color_t color) {
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_LINE_STRIP,
@@ -560,7 +588,7 @@ void R_Draw2DLines(const GLint *points, size_t count, const color_t color) {
   r_draw_2d_arrays_list_t *list = r_draw_2d.active;
 
   if (list->num_vertexes + (int32_t) count > MAX_DRAW_2D_VERTEXES) {
-    Com_Warn("R_Draw2DLines: vertex buffer overflow; truncating %zu vertices\n", count);
+    Com_Warn("R_GL_Draw2DLines: vertex buffer overflow; truncating %zu vertices\n", count);
     count = (size_t) Maxi(MAX_DRAW_2D_VERTEXES - list->num_vertexes, 0);
     if (count == 0) {
       return;
@@ -570,7 +598,7 @@ void R_Draw2DLines(const GLint *points, size_t count, const color_t color) {
 
   r_draw_2d_vertex_t *out = list->vertexes + list->num_vertexes;
 
-  const GLint *in = points;
+  const int32_t *in = points;
   for (size_t i = 0; i < count; i++, in += 2, out++) {
 
     out->position.x = *(in + 0);
@@ -584,6 +612,13 @@ void R_Draw2DLines(const GLint *points, size_t count, const color_t color) {
   R_AddDraw2DArrays(&draw);
 
   r_stats.draw_lines += count >> 1;
+}
+
+/**
+ * @brief Draws a polyline through the given screen-space point list.
+ */
+void R_Draw2DLines(const int32_t *points, size_t count, const color_t color) {
+  r_backend->Draw2DLines(points, count, color);
 }
 
 /**
