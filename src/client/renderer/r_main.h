@@ -284,4 +284,13 @@ void R_GetError_(const char *function, const char *msg);
   } \
 }
 
+/**
+ * @brief Returns true when the active backend supports the ObjectivelyMVC UI
+ * subsystem. The GL backend does; the Vulkan backend does not (SP2b defers UI
+ * to SP2c). Use this to gate all Ui_Init / Ui_Draw / Ui_Shutdown / Ui_HandleEvent
+ * calls so the GL path is unaffected and the Vulkan path skips the GL-only
+ * MVC renderer.
+ */
+_Bool R_BackendSupportsUI(void);
+
 #endif

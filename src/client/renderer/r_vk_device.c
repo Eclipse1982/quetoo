@@ -381,24 +381,62 @@ static VkPresentModeKHR R_Vk_ChoosePresentMode(void) {
 }
 
 /**
- * @brief Resolves the swapchain extent from the surface capabilities, clamping the
- * window's pixel size when the surface allows a choice.
+ * @brief Resolves the swapchain extent from the SDL drawable size, clamping
+ * against `caps` only when the min/max values are plausible (non-zero and at
+ * most 16384). This guards against garbage surface-capability extents that
+ * some drivers report in fullscreen (e.g. 2042769600 x 32765).
+ *
+ * Decision tree:
+ *  1. Always get the true drawable size from SDL (pixel-accurate, HiDPI-aware).
+ *  2. If caps->currentExtent is the WSI sentinel (0xFFFFFFFF / UINT32_MAX),
+ *     the driver is telling us to pick; proceed to clamp.
+ *  3. If caps->currentExtent is plausible (non-zero, ≤ 16384 in both dims),
+ *     use it directly — that is the surface's actual size.
+ *  4. Otherwise (garbage currentExtent), use the SDL size and clamp to
+ *     [minImageExtent, maxImageExtent] only when those values are also sane;
+ *     if they are not, clamp to [1, 16384].
  */
 static VkExtent2D R_Vk_ChooseExtent(SDL_Window *window, const VkSurfaceCapabilitiesKHR *caps) {
 
-  if (caps->currentExtent.width != UINT32_MAX) {
+#define R_VK_MAX_DIM 16384u
+
+  int32_t sw = 0, sh = 0;
+  SDL_GetWindowSizeInPixels(window, &sw, &sh);
+
+  // clamp SDL size to a safe initial range
+  uint32_t w = (uint32_t) Maxi(1, Mini(sw, (int32_t) R_VK_MAX_DIM));
+  uint32_t h = (uint32_t) Maxi(1, Mini(sh, (int32_t) R_VK_MAX_DIM));
+
+  if (caps->currentExtent.width == UINT32_MAX) {
+    // WSI "driver doesn't know; caller decides" sentinel — fall through to clamp below.
+  } else if (caps->currentExtent.width > 0 &&
+             caps->currentExtent.width <= R_VK_MAX_DIM &&
+             caps->currentExtent.height > 0 &&
+             caps->currentExtent.height <= R_VK_MAX_DIM) {
+    // currentExtent is plausible; trust the driver.
     return caps->currentExtent;
   }
+  // currentExtent is absent (sentinel) or garbage; use SDL size and clamp.
 
-  int32_t w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window, &w, &h);
+  const _Bool min_sane = caps->minImageExtent.width > 0 &&
+                         caps->minImageExtent.width <= R_VK_MAX_DIM &&
+                         caps->minImageExtent.height > 0 &&
+                         caps->minImageExtent.height <= R_VK_MAX_DIM;
+  const _Bool max_sane = caps->maxImageExtent.width > 0 &&
+                         caps->maxImageExtent.width <= R_VK_MAX_DIM &&
+                         caps->maxImageExtent.height > 0 &&
+                         caps->maxImageExtent.height <= R_VK_MAX_DIM;
 
-  VkExtent2D extent = { (uint32_t) w, (uint32_t) h };
-  extent.width = (uint32_t) Maxi((int32_t) caps->minImageExtent.width,
-                                 Mini((int32_t) caps->maxImageExtent.width, (int32_t) extent.width));
-  extent.height = (uint32_t) Maxi((int32_t) caps->minImageExtent.height,
-                                  Mini((int32_t) caps->maxImageExtent.height, (int32_t) extent.height));
-  return extent;
+  if (min_sane && max_sane) {
+    w = (uint32_t) Maxi((int32_t) caps->minImageExtent.width,
+                        Mini((int32_t) caps->maxImageExtent.width, (int32_t) w));
+    h = (uint32_t) Maxi((int32_t) caps->minImageExtent.height,
+                        Mini((int32_t) caps->maxImageExtent.height, (int32_t) h));
+  }
+
+#undef R_VK_MAX_DIM
+
+  return (VkExtent2D) { w, h };
 }
 
 /**
@@ -407,7 +445,12 @@ static VkExtent2D R_Vk_ChooseExtent(SDL_Window *window, const VkSurfaceCapabilit
 static void R_Vk_CreateSwapchain(SDL_Window *window) {
 
   VkSurfaceCapabilitiesKHR caps;
-  vkGetPhysicalDeviceSurfaceCapabilitiesKHR(r_vk.physical_device, r_vk.surface, &caps);
+  const VkResult caps_result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+      r_vk.physical_device, r_vk.surface, &caps);
+  if (caps_result != VK_SUCCESS) {
+    Com_Error(ERROR_FATAL, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed: %d\n",
+              (int32_t) caps_result);
+  }
 
   const VkSurfaceFormatKHR format = R_Vk_ChooseSurfaceFormat();
   const VkPresentModeKHR present_mode = R_Vk_ChoosePresentMode();
@@ -443,8 +486,9 @@ static void R_Vk_CreateSwapchain(SDL_Window *window) {
     create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   }
 
-  if (vkCreateSwapchainKHR(r_vk.device, &create_info, NULL, &r_vk.swapchain) != VK_SUCCESS) {
-    Com_Error(ERROR_FATAL, "vkCreateSwapchainKHR failed\n");
+  const VkResult swap_result = vkCreateSwapchainKHR(r_vk.device, &create_info, NULL, &r_vk.swapchain);
+  if (swap_result != VK_SUCCESS) {
+    Com_Error(ERROR_FATAL, "vkCreateSwapchainKHR failed: %d\n", (int32_t) swap_result);
   }
 
   r_vk.swapchain_format = format.format;

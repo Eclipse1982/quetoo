@@ -468,7 +468,9 @@ void Cl_UpdateScreen(void) {
     case CL_CONNECTED:
       switch (cls.key_state.dest) {
         case KEY_UI:
-          Ui_Draw();
+          if (R_BackendSupportsUI()) {
+            Ui_Draw();
+          }
           break;
         case KEY_CONSOLE:
           Cl_DrawConsole();
@@ -479,7 +481,9 @@ void Cl_UpdateScreen(void) {
       break;
 
     case CL_LOADING:
-      Ui_Draw();
+      if (R_BackendSupportsUI()) {
+        Ui_Draw();
+      }
       break;
 
     case CL_ACTIVE:
@@ -492,7 +496,9 @@ void Cl_UpdateScreen(void) {
 
       switch (cls.key_state.dest) {
         case KEY_UI:
-          Ui_Draw();
+          if (R_BackendSupportsUI()) {
+            Ui_Draw();
+          }
           break;
         case KEY_CONSOLE:
           Cl_DrawConsole();

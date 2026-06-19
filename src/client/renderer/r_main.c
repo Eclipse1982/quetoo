@@ -598,6 +598,14 @@ void R_GL_Shutdown(void) {
 }
 
 /**
+ * @brief Returns true when the active rendering backend supports the
+ * ObjectivelyMVC UI subsystem. GL does; Vulkan defers UI to SP2c.
+ */
+_Bool R_BackendSupportsUI(void) {
+  return g_strcmp0(r_backend->name, "vulkan") != 0;
+}
+
+/**
  * @brief Selects the active backend and initializes the renderer through it.
  */
 void R_Init(void) {

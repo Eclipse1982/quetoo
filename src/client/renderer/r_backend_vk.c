@@ -80,6 +80,14 @@ static void R_VK_Init(void) {
   SDL_SyncWindow(r_vk_window);
 
   R_Vk_Init(r_vk_window);
+
+  // Pump SDL and sync the window once more before swapchain creation so the
+  // Vulkan surface is fully realized on the compositor/driver side. This
+  // reduces the race where vkGetPhysicalDeviceSurfaceCapabilitiesKHR returns
+  // a not-yet-ready (garbage) currentExtent under fullscreen.
+  SDL_PumpEvents();
+  SDL_SyncWindow(r_vk_window);
+
   R_Vk_InitSwapchain(r_vk_window);
 }
 

@@ -454,7 +454,9 @@ void Cl_HandleEvents(void) {
     if (SDL_PollEvent(&event)) {
       if (Cl_HandleSystemEvent(&event) == false) {
 
-        Ui_HandleEvent(&event);
+        if (R_BackendSupportsUI()) {
+          Ui_HandleEvent(&event);
+        }
         Cl_HandleEvent(&event);
 
         cls.cgame->HandleEvent(&event);

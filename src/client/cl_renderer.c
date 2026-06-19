@@ -34,14 +34,18 @@ void Cl_R_Restart_f(void) {
   
   Cl_ShutdownCgame();
 
-  Ui_Shutdown();
+  if (R_BackendSupportsUI()) {
+    Ui_Shutdown();
+  }
 
   R_Shutdown();
 
   R_Init();
 
-  Ui_Init();
-  
+  if (R_BackendSupportsUI()) {
+    Ui_Init();
+  }
+
   Cl_InitCgame();
 
   if (cls.state == CL_ACTIVE) {

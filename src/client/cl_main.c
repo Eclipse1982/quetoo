@@ -775,7 +775,9 @@ void Cl_Init(void) {
 
   Cl_InitGuid();
 
-  Ui_Init();
+  if (R_BackendSupportsUI()) {
+    Ui_Init();
+  }
 
   Cl_InitInput();
 
@@ -804,7 +806,9 @@ void Cl_Shutdown(void) {
 
   Cl_ShutdownCgame();
 
-  Ui_Shutdown();
+  if (R_BackendSupportsUI()) {
+    Ui_Shutdown();
+  }
 
   S_Shutdown();
 
