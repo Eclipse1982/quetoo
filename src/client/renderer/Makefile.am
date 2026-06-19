@@ -5,6 +5,7 @@ SUBDIRS = \
 noinst_HEADERS = \
 	r_animation.h \
 	r_atlas.h \
+	r_backend.h \
 	r_bsp_draw.h \
 	r_bsp_model.h \
 	r_context.h \
@@ -43,6 +44,7 @@ noinst_LTLIBRARIES = \
 librenderer_la_SOURCES = \
 	r_animation.c \
 	r_atlas.c \
+	r_backend_gl.c \
 	r_bsp_draw.c \
 	r_bsp_model.c \
 	r_context.c \

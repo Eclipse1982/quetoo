@@ -119,6 +119,9 @@
     <ClCompile Include="..\..\src\client\renderer\r_atlas.c">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\client\renderer\r_backend_gl.c">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\client\renderer\r_bsp_draw.c">
       <Filter>src</Filter>
     </ClCompile>
@@ -215,6 +218,9 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\client\renderer\r_atlas.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\client\renderer\r_backend.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\client\renderer\r_bsp_draw.h">

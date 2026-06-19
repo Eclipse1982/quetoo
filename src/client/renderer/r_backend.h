@@ -1,0 +1,94 @@
+/*
+ * Copyright(c) 1997-2001 id Software, Inc.
+ * Copyright(c) 2002 The Quakeforge Project.
+ * Copyright(c) 2006 Quetoo.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ */
+
+#pragma once
+
+#include "r_types.h"
+
+/**
+ * @brief The rendering backend interface.
+ * @details Covers the renderer's lifecycle and per-frame entry points. Exactly
+ * one backend exists today (`gl`); a Vulkan backend is added in a later
+ * sub-project. The public `R_*` lifecycle/frame functions dispatch through the
+ * active backend (`r_backend`).
+ */
+typedef struct r_backend_s {
+
+  /**
+   * @brief The backend name, e.g. "gl".
+   */
+  const char *name;
+
+  /**
+   * @brief Initializes the backend (creates the context and all backend state).
+   */
+  void (*Init)(void);
+
+  /**
+   * @brief Shuts down the backend, freeing all of its resources.
+   */
+  void (*Shutdown)(void);
+
+  /**
+   * @brief Called at the beginning of each render frame.
+   */
+  void (*BeginFrame)(void);
+
+  /**
+   * @brief Renders the view depth pre-pass.
+   */
+  void (*DrawViewDepth)(r_view_t *view);
+
+  /**
+   * @brief Entry point for drawing the main view.
+   */
+  void (*DrawMainView)(r_view_t *view);
+
+  /**
+   * @brief Runs the post-processing pass for the given view.
+   */
+  void (*DrawPost)(const r_view_t *view);
+
+  /**
+   * @brief Called at the end of each render frame.
+   */
+  void (*EndFrame)(void);
+
+  /**
+   * @brief Initializes the view, preparing it for a new frame.
+   */
+  void (*InitView)(r_view_t *view);
+
+  /**
+   * @brief Updates the backend context to reflect the current window state.
+   */
+  void (*UpdateContext)(void);
+} r_backend_t;
+
+/**
+ * @brief The active rendering backend. Never NULL after `R_SelectBackend`.
+ */
+extern r_backend_t *r_backend;
+
+/**
+ * @brief Selects the active rendering backend from the `r_backend` cvar.
+ */
+void R_SelectBackend(void);

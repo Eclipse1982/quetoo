@@ -178,7 +178,7 @@ void R_UpdateUniforms(const r_view_t *view) {
 /**
  * @brief Called at the beginning of each render frame.
  */
-void R_BeginFrame(void) {
+void R_GL_BeginFrame(void) {
 
   if (r_draw_scale->modified) {
     R_UpdateContext();
@@ -212,7 +212,7 @@ void R_BeginFrame(void) {
 /**
  * @brief Initializes the view, preparing it for a new frame.
  */
-void R_InitView(r_view_t *view) {
+void R_GL_InitView(r_view_t *view) {
 
   view->ticks = (uint32_t) SDL_GetTicks();
   view->num_beams = 0;
@@ -226,7 +226,7 @@ void R_InitView(r_view_t *view) {
 /**
  * @brief Renders the view depth pre-pass, updating frustum and uploading uniforms.
  */
-void R_DrawViewDepth(r_view_t *view) {
+void R_GL_DrawViewDepth(r_view_t *view) {
 
   assert(view);
   assert(view->framebuffer);
@@ -260,7 +260,7 @@ void R_DrawViewDepth(r_view_t *view) {
 /**
  * @brief Entry point for drawing the main view.
  */
-void R_DrawMainView(r_view_t *view) {
+void R_GL_DrawMainView(r_view_t *view) {
 
   assert(view);
   assert(view->framebuffer);
@@ -344,7 +344,7 @@ void R_DrawPlayerModelView(r_view_t *view) {
 /**
  * @brief Called at the end of each render frame.
  */
-void R_EndFrame(void) {
+void R_GL_EndFrame(void) {
 
   R_Draw2D();
 
@@ -483,7 +483,7 @@ static void R_ShutdownUniforms(void) {
 /**
  * @brief Creates the OpenGL context and initializes all GL state.
  */
-void R_Init(void) {
+void R_GL_Init(void) {
 
   Com_Print("Video initialization...\n");
 
@@ -533,7 +533,7 @@ void R_Init(void) {
  * @brief Shuts down the renderer, freeing all resources belonging to it,
  * including the GL context.
  */
-void R_Shutdown(void) {
+void R_GL_Shutdown(void) {
 
   Cmd_RemoveAll(CMD_RENDERER);
 
@@ -566,4 +566,57 @@ void R_Shutdown(void) {
   R_ShutdownContext();
 
   Mem_FreeTag(MEM_TAG_RENDERER);
+}
+
+/**
+ * @brief Selects the active backend and initializes the renderer through it.
+ */
+void R_Init(void) {
+
+  R_SelectBackend();
+
+  r_backend->Init();
+}
+
+/**
+ * @brief Shuts down the renderer through the active backend.
+ */
+void R_Shutdown(void) {
+
+  r_backend->Shutdown();
+}
+
+/**
+ * @brief Called at the beginning of each render frame.
+ */
+void R_BeginFrame(void) {
+  r_backend->BeginFrame();
+}
+
+/**
+ * @brief Initializes the view, preparing it for a new frame.
+ */
+void R_InitView(r_view_t *view) {
+  r_backend->InitView(view);
+}
+
+/**
+ * @brief Renders the view depth pre-pass.
+ */
+void R_DrawViewDepth(r_view_t *view) {
+  r_backend->DrawViewDepth(view);
+}
+
+/**
+ * @brief Entry point for drawing the main view.
+ */
+void R_DrawMainView(r_view_t *view) {
+  r_backend->DrawMainView(view);
+}
+
+/**
+ * @brief Called at the end of each render frame.
+ */
+void R_EndFrame(void) {
+  r_backend->EndFrame();
 }

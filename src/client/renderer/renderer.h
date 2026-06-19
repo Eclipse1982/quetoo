@@ -27,6 +27,7 @@
 
 #include "r_atlas.h"
 #include "r_animation.h"
+#include "r_backend.h"
 #include "r_bsp_draw.h"
 #include "r_bsp_model.h"
 #include "r_context.h"

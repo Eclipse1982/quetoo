@@ -21,6 +21,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\src\client\renderer\r_animation.c" />
     <ClCompile Include="..\..\src\client\renderer\r_atlas.c" />
+    <ClCompile Include="..\..\src\client\renderer\r_backend_gl.c" />
     <ClCompile Include="..\..\src\client\renderer\r_bsp_draw.c" />
     <ClCompile Include="..\..\src\client\renderer\r_bsp_model.c" />
     <ClCompile Include="..\..\src\client\renderer\r_context.c" />
@@ -54,6 +55,7 @@
     <ClInclude Include="..\..\src\client\renderer\renderer.h" />
     <ClInclude Include="..\..\src\client\renderer\r_animation.h" />
     <ClInclude Include="..\..\src\client\renderer\r_atlas.h" />
+    <ClInclude Include="..\..\src\client\renderer\r_backend.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_draw.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_model.h" />
     <ClInclude Include="..\..\src\client\renderer\r_context.h" />

@@ -230,7 +230,7 @@ void R_ResolveFramebufferDepth(const r_framebuffer_t *framebuffer) {
  *      Add the blurred bloom (`bloom_fbo`[0]) onto the scene color and
  *      write the LDR result to the post attachment (`GL_COLOR_ATTACHMENT1`).
  */
-void R_DrawPost(const r_view_t *view) {
+void R_GL_DrawPost(const r_view_t *view) {
 
   assert(view->framebuffer);
   assert(view->framebuffer->post_attachment);
@@ -299,6 +299,13 @@ void R_DrawPost(const r_view_t *view) {
   glUseProgram(0);
 
   R_GetError(NULL);
+}
+
+/**
+ * @brief Runs the post-processing pass through the active backend.
+ */
+void R_DrawPost(const r_view_t *view) {
+  r_backend->DrawPost(view);
 }
 
 /**

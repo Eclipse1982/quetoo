@@ -42,7 +42,7 @@ static void R_SetWindowIcon(void) {
 /**
  * @brief Updates the renderer context to reflect the current SDL window state and size.
  */
-void R_UpdateContext(void) {
+void R_GL_UpdateContext(void) {
 
   r_context.window = SDL_GL_GetCurrentWindow();
   assert(r_context.window);
@@ -75,6 +75,13 @@ void R_UpdateContext(void) {
   };
     
   R_UpdateUniforms(NULL);
+}
+
+/**
+ * @brief Updates the renderer context through the active backend.
+ */
+void R_UpdateContext(void) {
+  r_backend->UpdateContext();
 }
 
 /**
