@@ -23,6 +23,7 @@
 
 #if BUILD_VULKAN
 
+#include "r_vk_device.h"
 #include <SDL3/SDL_vulkan.h>
 
 r_vk_t r_vk;
