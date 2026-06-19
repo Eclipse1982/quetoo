@@ -76,9 +76,9 @@ static GLuint R_CreateFramebufferAttachment(const r_framebuffer_t *f, r_attachme
 }
 
 /**
- * @brief Allocates a new framebuffer object with the specified width, height, and attachment mask.
+ * @brief GL implementation: allocates a new framebuffer object with the specified width, height, and attachment mask.
  */
-r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attachments) {
+r_framebuffer_t R_GL_CreateFramebuffer(int32_t width, int32_t height, int32_t attachments) {
 
   const float scale = Clampf(r_framebuffer_scale->value, 0.125f, 4.f);
 
@@ -155,6 +155,13 @@ r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attac
   R_GetError(NULL);
 
   return framebuffer;
+}
+
+/**
+ * @brief Allocates a framebuffer object with the given dimensions and attachment mask.
+ */
+r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attachments) {
+  return r_backend->CreateFramebuffer(width, height, attachments);
 }
 
 /**
@@ -340,9 +347,9 @@ void R_ReadFramebufferAttachment(const r_framebuffer_t *framebuffer, r_attachmen
 }
 
 /**
- * @brief Destroys the framebuffer object and all of its GPU texture attachments.
+ * @brief GL implementation: destroys the framebuffer object and all of its GPU texture attachments.
  */
-void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
+void R_GL_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
 
   assert(framebuffer);
 
@@ -381,6 +388,13 @@ void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
   }
 
   memset(framebuffer, 0, sizeof(*framebuffer));
+}
+
+/**
+ * @brief Destroys a framebuffer object and all of its GPU attachments.
+ */
+void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
+  r_backend->DestroyFramebuffer(framebuffer);
 }
 
 /**

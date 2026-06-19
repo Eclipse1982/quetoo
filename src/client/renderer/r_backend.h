@@ -81,6 +81,38 @@ typedef struct r_backend_s {
    * @brief Updates the backend context to reflect the current window state.
    */
   void (*UpdateContext)(void);
+
+  /**
+   * @brief Uploads pixel data to the GPU texture backing the given image.
+   */
+  void (*UploadImage)(r_image_t *image, const void *data);
+
+  /**
+   * @brief Frees the GPU resources associated with the given image.
+   * @details The public dispatcher preserves the `r_media_t *` signature
+   * required by the media system's free callback.
+   */
+  void (*FreeImage)(r_image_t *image);
+
+  /**
+   * @brief Allocates a framebuffer object with the given dimensions and attachment mask.
+   */
+  r_framebuffer_t (*CreateFramebuffer)(int32_t width, int32_t height, int32_t attachments);
+
+  /**
+   * @brief Destroys a framebuffer object and all of its GPU attachments.
+   */
+  void (*DestroyFramebuffer)(r_framebuffer_t *framebuffer);
+
+  /**
+   * @brief Binds the named font as the active font, returning its character dimensions.
+   */
+  void (*BindFont)(const char *name, int32_t *cw, int32_t *ch);
+
+  /**
+   * @brief Returns the rendered pixel width of the string using the active font.
+   */
+  int32_t (*StringWidth)(const char *s);
 } r_backend_t;
 
 /**

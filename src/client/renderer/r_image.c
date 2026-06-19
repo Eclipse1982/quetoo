@@ -269,12 +269,19 @@ void R_UploadImageTarget(r_image_t *image, GLenum target, const void *data) {
 }
 
 /**
+ * @brief GL implementation: uploads pixel data to the GPU texture for the given image.
+ */
+void R_GL_UploadImage(r_image_t *image, const void *data) {
+  R_UploadImageTarget(image, R_GL_Image(image)->target, data);
+}
+
+/**
  * @brief Uploads the given pixel data to the specified image.
  * @param image The image.
  * @param data The pixel data.
  */
 void R_UploadImage(r_image_t *image, const void *data) {
-  R_UploadImageTarget(image, R_GL_Image(image)->target, data);
+  r_backend->UploadImage(image, data);
 }
 
 
@@ -294,11 +301,9 @@ bool R_RetainImage(r_media_t *self) {
 }
 
 /**
- * @brief Free event listener for images.
+ * @brief GL implementation: frees GPU texture resources for the given image.
  */
-void R_FreeImage(r_media_t *media) {
-
-  r_image_t *image = (r_image_t *) media;
+void R_GL_FreeImage(r_image_t *image) {
 
   if (image->backend) {
     r_gl_image_t *gl = R_GL_Image(image);
@@ -311,6 +316,15 @@ void R_FreeImage(r_media_t *media) {
     Mem_Free(image->backend);
     image->backend = NULL;
   }
+}
+
+/**
+ * @brief Free event listener for images.
+ * @details This preserves the `r_media_t *` signature required by the media
+ * system's free callback, forwarding to the backend via a cast.
+ */
+void R_FreeImage(r_media_t *media) {
+  r_backend->FreeImage((r_image_t *) media);
 }
 
 /**

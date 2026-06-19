@@ -161,3 +161,10 @@ void R_GL_DrawPost(const r_view_t *view);
 void R_GL_EndFrame(void);
 void R_GL_InitView(r_view_t *view);
 void R_GL_UpdateContext(void);
+
+void R_GL_UploadImage(r_image_t *image, const void *data);
+void R_GL_FreeImage(r_image_t *image);
+r_framebuffer_t R_GL_CreateFramebuffer(int32_t width, int32_t height, int32_t attachments);
+void R_GL_DestroyFramebuffer(r_framebuffer_t *framebuffer);
+void R_GL_BindFont(const char *name, int32_t *cw, int32_t *ch);
+int32_t R_GL_StringWidth(const char *s);

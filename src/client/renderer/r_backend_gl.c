@@ -34,6 +34,12 @@ static r_backend_t r_backend_gl = {
   .EndFrame = R_GL_EndFrame,
   .InitView = R_GL_InitView,
   .UpdateContext = R_GL_UpdateContext,
+  .UploadImage = R_GL_UploadImage,
+  .FreeImage = R_GL_FreeImage,
+  .CreateFramebuffer = R_GL_CreateFramebuffer,
+  .DestroyFramebuffer = R_GL_DestroyFramebuffer,
+  .BindFont = R_GL_BindFont,
+  .StringWidth = R_GL_StringWidth,
 };
 
 r_backend_t *r_backend = &r_backend_gl;

@@ -260,10 +260,9 @@ void R_Draw2DChar(GLint x, GLint y, char c, const color_t color) {
 }
 
 /**
- * @brief Return the width of the specified string in pixels. This will vary based
- * on the currently bound font. Color escapes are omitted.
+ * @brief GL implementation: returns the pixel width of the string using the active font.
  */
-int32_t R_StringWidth(const char *s) {
+int32_t R_GL_StringWidth(const char *s) {
 
   size_t len = 0;
 
@@ -284,6 +283,13 @@ int32_t R_StringWidth(const char *s) {
   }
 
   return (int32_t) (len * r_draw_2d.font->char_width);
+}
+
+/**
+ * @brief Returns the rendered pixel width of the string using the active font.
+ */
+int32_t R_StringWidth(const char *s) {
+  return r_backend->StringWidth(s);
 }
 
 /**
@@ -364,9 +370,9 @@ size_t R_Draw2DSizedString(GLint x, GLint y, const char *s, size_t len, size_t s
 
 
 /**
- * @brief Binds the specified font, returning the character width and height.
+ * @brief GL implementation: binds the named font as active, returning its character dimensions.
  */
-void R_BindFont(const char *name, int32_t *cw, int32_t *ch) {
+void R_GL_BindFont(const char *name, int32_t *cw, int32_t *ch) {
 
   if (name == NULL) {
     name = "medium";
@@ -397,6 +403,13 @@ void R_BindFont(const char *name, int32_t *cw, int32_t *ch) {
   if (ch) {
     *ch = r_draw_2d.font->char_height;
   }
+}
+
+/**
+ * @brief Binds the specified font, returning the character width and height.
+ */
+void R_BindFont(const char *name, int32_t *cw, int32_t *ch) {
+  r_backend->BindFont(name, cw, ch);
 }
 
 /**
