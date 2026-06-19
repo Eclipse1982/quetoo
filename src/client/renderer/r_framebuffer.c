@@ -77,7 +77,7 @@ static GLuint R_CreateFramebufferAttachment(const r_framebuffer_t *f, r_attachme
 /**
  * @brief Allocates a new framebuffer object with the specified width, height, and attachment mask.
  */
-r_framebuffer_t R_CreateFramebuffer(GLint width, GLint height, int32_t attachments) {
+r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attachments) {
 
   const float scale = Clampf(r_framebuffer_scale->value, 0.125f, 4.f);
 

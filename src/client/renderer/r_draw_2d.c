@@ -262,7 +262,7 @@ void R_Draw2DChar(GLint x, GLint y, char c, const color_t color) {
  * @brief Return the width of the specified string in pixels. This will vary based
  * on the currently bound font. Color escapes are omitted.
  */
-GLint R_StringWidth(const char *s) {
+int32_t R_StringWidth(const char *s) {
 
   size_t len = 0;
 
@@ -282,13 +282,13 @@ GLint R_StringWidth(const char *s) {
     len++;
   }
 
-  return (GLint) (len * r_draw_2d.font->char_width);
+  return (int32_t) (len * r_draw_2d.font->char_width);
 }
 
 /**
  * @brief Draws a null-terminated string at the specified screen position.
  */
-size_t R_Draw2DString(GLint x, GLint y, const char *s, const color_t color) {
+size_t R_Draw2DString(int32_t x, int32_t y, const char *s, const color_t color) {
   return R_Draw2DSizedString(x, y, s, UINT16_MAX, UINT16_MAX, color);
 }
 
@@ -365,7 +365,7 @@ size_t R_Draw2DSizedString(GLint x, GLint y, const char *s, size_t len, size_t s
 /**
  * @brief Binds the specified font, returning the character width and height.
  */
-void R_BindFont(const char *name, GLint *cw, GLint *ch) {
+void R_BindFont(const char *name, int32_t *cw, int32_t *ch) {
 
   if (name == NULL) {
     name = "medium";
@@ -412,7 +412,7 @@ void R_SetClippingFrame(GLint x, GLint y, GLint w, GLint h) {
 /**
  * @brief Draws a 2D image or atlas image at the specified screen rectangle.
  */
-void R_Draw2DImage(GLint x, GLint y, GLint w, GLint h, const r_image_t *image, const color_t color) {
+void R_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *image, const color_t color) {
 
   if (image == NULL) {
     Com_Warn("NULL image\n");
@@ -460,7 +460,7 @@ void R_Draw2DImage(GLint x, GLint y, GLint w, GLint h, const r_image_t *image, c
 /**
  * @brief Draws a framebuffer color attachment as a 2D image at the specified screen rectangle.
  */
-void R_Draw2DFramebuffer(GLint x, GLint y, GLint w, GLint h, const r_framebuffer_t *framebuffer, const color_t color) {
+void R_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color) {
 
   if (framebuffer == NULL) {
     Com_Warn("NULL framebuffer\n");
@@ -502,7 +502,7 @@ void R_Draw2DFramebuffer(GLint x, GLint y, GLint w, GLint h, const r_framebuffer
  * @brief The color can be specified as an index into the palette with positive alpha
  * value for a, or as an RGBA value (32 bit) by passing -1.0 for a.
  */
-void R_Draw2DFill(GLint x, GLint y, GLint w, GLint h, const color_t color) {
+void R_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t color) {
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
