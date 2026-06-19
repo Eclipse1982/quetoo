@@ -30,7 +30,7 @@ status=0
 # 1. No GL tokens anywhere under src/cgame.
 #    Match GL type names, GL_ constants, r_gl.h, and glad/ include paths.
 #    Use "glad/" (not bare "glad") to avoid matching the English word.
-if grep -rnE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GL_[A-Z_]+)\b|\br_gl\.h\b|glad/' \
+if grep -rnE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GLboolean|GLdouble|GLclampf|GLclampd|GLbitfield|GLsizeiptr|GLintptr|GLchar|GLshort|GLushort|GLbyte|GLubyte|GLvoid|GL_[A-Z_]+)\b|\br_gl\.h\b|glad/' \
      "$root/src/cgame" 2>/dev/null; then
   echo "BOUNDARY VIOLATION: OpenGL tokens found under src/cgame" >&2
   status=1
@@ -61,7 +61,7 @@ for struct_name in r_image_t r_framebuffer_t; do
   if [ -z "$body" ]; then
     echo "BOUNDARY VIOLATION: could not locate ${struct_name} struct body in $r_types" >&2
     status=1
-  elif echo "$body" | grep -qE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GL_[A-Z_]+)\b'; then
+  elif echo "$body" | grep -qE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GLboolean|GLdouble|GLclampf|GLclampd|GLbitfield|GLsizeiptr|GLintptr|GLchar|GLshort|GLushort|GLbyte|GLubyte|GLvoid|GL_[A-Z_]+)\b'; then
     echo "BOUNDARY VIOLATION: ${struct_name} must stay GL-free (backend-neutral)" >&2
     status=1
   fi
