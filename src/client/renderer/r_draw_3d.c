@@ -27,9 +27,9 @@
 typedef struct {
 
   /**
-   * @brief The draw mode, e.g. `GL_LINE_STRIP`, `GL_LINES`.
+   * @brief The draw mode, e.g. `R_DRAW_LINE_STRIP`, `R_DRAW_LINES`.
    */
-  GLenum mode;
+  r_draw_arrays_mode_t mode;
 
   /**
    * @brief The depth test flag.
@@ -97,6 +97,18 @@ static struct {
 } r_draw_3d_program;
 
 /**
+ * @brief Maps a backend-neutral draw mode to its OpenGL equivalent.
+ */
+static GLenum R_GLDrawMode(r_draw_arrays_mode_t mode) {
+  switch (mode) {
+    case R_DRAW_LINES:      return GL_LINES;
+    case R_DRAW_LINE_STRIP: return GL_LINE_STRIP;
+    case R_DRAW_LINE_LOOP:  return GL_LINE_LOOP;
+    default:                return GL_LINES;
+  }
+}
+
+/**
  * @brief Appends a draw arrays batch to the 3D draw list.
  */
 static void R_AddDraw3DArrays(const r_draw_3d_arrays_t *draw) {
@@ -131,7 +143,7 @@ static void R_AddDraw3DVertex(const r_draw_3d_vertex_t *v) {
 /**
  * @brief Draws line strips in 3D space.
  */
-void R_Draw3DLines(GLenum mode, const vec3_t *points, size_t count, const color_t color, bool depth_test) {
+void R_Draw3DLines(r_draw_arrays_mode_t mode, const vec3_t *points, size_t count, const color_t color, bool depth_test) {
 
   r_draw_3d_arrays_t draw = {
     .mode = mode,
@@ -161,7 +173,7 @@ void R_Draw3DBox(const box3_t bounds, const color_t color, const bool depth_test
 
   Box3_ToPoints(bounds, points);
 
-  R_Draw3DLines(GL_LINE_STRIP, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINE_STRIP, (const vec3_t []) {
     points[0],
     points[1],
     points[3],
@@ -169,7 +181,7 @@ void R_Draw3DBox(const box3_t bounds, const color_t color, const bool depth_test
     points[0],
   }, 5, color, depth_test);
 
-  R_Draw3DLines(GL_LINE_STRIP, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINE_STRIP, (const vec3_t []) {
     points[4],
     points[5],
     points[7],
@@ -177,22 +189,22 @@ void R_Draw3DBox(const box3_t bounds, const color_t color, const bool depth_test
     points[4],
   }, 5, color, depth_test);
 
-  R_Draw3DLines(GL_LINES, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINES, (const vec3_t []) {
     points[0],
     points[4],
   }, 2, color, depth_test);
 
-  R_Draw3DLines(GL_LINES, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINES, (const vec3_t []) {
     points[2],
     points[6],
   }, 2, color, depth_test);
 
-  R_Draw3DLines(GL_LINES, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINES, (const vec3_t []) {
     points[3],
     points[7],
   }, 2, color, depth_test);
 
-  R_Draw3DLines(GL_LINES, (const vec3_t []) {
+  R_Draw3DLines(R_DRAW_LINES, (const vec3_t []) {
     points[1],
     points[5],
   }, 2, color, depth_test);
@@ -230,7 +242,7 @@ void R_Draw3D(void) {
       glDisable(GL_DEPTH_TEST);
     }
 
-    glDrawArrays(draw->mode, draw->first_vertex, draw->num_vertexes);
+    glDrawArrays(R_GLDrawMode(draw->mode), draw->first_vertex, draw->num_vertexes);
   }
 
   glBindVertexArray(0);

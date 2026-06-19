@@ -2371,6 +2371,15 @@ typedef struct {
   int32_t draw_arrays;
 } r_stats_t;
 
+/**
+ * @brief Backend-neutral primitive modes for R_Draw3DLines.
+ */
+typedef enum {
+  R_DRAW_LINES,
+  R_DRAW_LINE_STRIP,
+  R_DRAW_LINE_LOOP
+} r_draw_arrays_mode_t;
+
 #if defined(__R_LOCAL_H__)
 
 /**
