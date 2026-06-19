@@ -280,6 +280,9 @@ void Cl_InitCgame(void) {
 
   import.CreateFramebuffer = R_CreateFramebuffer;
   import.DestroyFramebuffer = R_DestroyFramebuffer;
+  import.FramebufferIsValid = R_FramebufferIsValid;
+  import.FramebufferWidth = R_FramebufferWidth;
+  import.FramebufferHeight = R_FramebufferHeight;
 
   import.LoadSurface = Img_LoadSurface;
   import.LoadSurfaceFromData = Img_LoadSurfaceFromData;

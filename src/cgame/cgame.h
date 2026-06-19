@@ -730,6 +730,22 @@ typedef struct cg_import_s {
   void (*DestroyFramebuffer)(r_framebuffer_t *framebuffer);
 
   /**
+   * @brief Returns true if the framebuffer is valid (has been successfully created).
+   * Use instead of reading the GL name field directly.
+   */
+  bool (*FramebufferIsValid)(const r_framebuffer_t *framebuffer);
+
+  /**
+   * @brief Returns the framebuffer width in device pixels.
+   */
+  int32_t (*FramebufferWidth)(const r_framebuffer_t *framebuffer);
+
+  /**
+   * @brief Returns the framebuffer height in device pixels.
+   */
+  int32_t (*FramebufferHeight)(const r_framebuffer_t *framebuffer);
+
+  /**
    * @brief Loads a surface by `name` into the `SDL_Surface` `surface`.
    * @param name The image name (e.g. `"pics/ch1"`).
    * @return The surface, or `NULL` if it could not be loaded.

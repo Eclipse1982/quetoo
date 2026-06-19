@@ -150,7 +150,7 @@ void Cg_CreateFramebuffer(void) {
  */
 void Cg_DestroyFramebuffer(void) {
   
-  if (cg_framebuffer.name) {
+  if (cgi.FramebufferIsValid(&cg_framebuffer)) {
     cgi.DestroyFramebuffer(&cg_framebuffer);
   }
 }

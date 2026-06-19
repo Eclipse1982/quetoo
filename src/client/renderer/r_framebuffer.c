@@ -361,3 +361,27 @@ void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
 
   memset(framebuffer, 0, sizeof(*framebuffer));
 }
+
+/**
+ * @brief Returns true if the framebuffer has been created and is ready for use.
+ * Cgame uses this to test for a valid framebuffer without touching GL fields.
+ */
+bool R_FramebufferIsValid(const r_framebuffer_t *framebuffer) {
+  return framebuffer && framebuffer->name != 0;
+}
+
+/**
+ * @brief Returns the framebuffer width in device pixels.
+ * Provides cgame access to dimensions without exposing GLint.
+ */
+int32_t R_FramebufferWidth(const r_framebuffer_t *framebuffer) {
+  return framebuffer ? (int32_t) framebuffer->width : 0;
+}
+
+/**
+ * @brief Returns the framebuffer height in device pixels.
+ * Provides cgame access to dimensions without exposing GLint.
+ */
+int32_t R_FramebufferHeight(const r_framebuffer_t *framebuffer) {
+  return framebuffer ? (int32_t) framebuffer->height : 0;
+}

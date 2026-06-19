@@ -321,10 +321,10 @@ void Cg_PrepareView(const cl_frame_t *frame) {
   cgi.view->type = VIEW_MAIN;
   cgi.view->flags = VIEW_FLAG_NONE;
 
-  assert(cg_framebuffer.name);
+  assert(cgi.FramebufferIsValid(&cg_framebuffer));
   cgi.view->framebuffer = &cg_framebuffer;
 
-  cgi.view->viewport = Vec4i(0, 0, cg_framebuffer.width, cg_framebuffer.height);
+  cgi.view->viewport = Vec4i(0, 0, cgi.FramebufferWidth(&cg_framebuffer), cgi.FramebufferHeight(&cg_framebuffer));
 
   const player_state_t *ps0;
 

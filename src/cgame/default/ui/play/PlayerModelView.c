@@ -86,7 +86,7 @@ static void render(View *self, Renderer *renderer) {
 
     Vec3_Vectors(this->view.angles, &this->view.forward, &this->view.right, &this->view.up);
 
-    if (this->framebuffer.name == 0) {
+    if (!cgi.FramebufferIsValid(&this->framebuffer)) {
       this->framebuffer = cgi.CreateFramebuffer(viewport.w, viewport.h, ATTACHMENT_ALL);
     }
 
