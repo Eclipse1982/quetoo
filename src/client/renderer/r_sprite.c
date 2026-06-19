@@ -431,10 +431,10 @@ void R_DrawSprites(const r_view_t *view) {
     const r_sprite_instance_t *in = view->sprite_instances + i;
 
     glActiveTexture(GL_TEXTURE0 + TEXTURE_DIFFUSEMAP);
-    glBindTexture(GL_TEXTURE_2D, in->diffusemap->texnum);
+    glBindTexture(GL_TEXTURE_2D, R_GL_Image(in->diffusemap)->texnum);
 
     glActiveTexture(GL_TEXTURE0 + TEXTURE_NEXT_DIFFUSEMAP);
-    glBindTexture(GL_TEXTURE_2D, in->next_diffusemap->texnum);
+    glBindTexture(GL_TEXTURE_2D, R_GL_Image(in->next_diffusemap)->texnum);
 
     GLsizei batch_size = 1;
 
@@ -443,8 +443,8 @@ void R_DrawSprites(const r_view_t *view) {
     const r_sprite_instance_t *batch = in + 1;
     for (int32_t j = i + 1; j < view->num_sprite_instances; j++, batch++) {
 
-      if (batch->diffusemap->texnum == in->diffusemap->texnum &&
-        batch->next_diffusemap->texnum == in->next_diffusemap->texnum) {
+      if (R_GL_Image(batch->diffusemap)->texnum == R_GL_Image(in->diffusemap)->texnum &&
+        R_GL_Image(batch->next_diffusemap)->texnum == R_GL_Image(in->next_diffusemap)->texnum) {
         bounds = Box3_Union(bounds, batch->bounds);
         batch_size++;
       } else {

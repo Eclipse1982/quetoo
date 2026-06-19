@@ -250,7 +250,7 @@ void R_Draw2DChar(GLint x, GLint y, char c, const color_t color) {
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
-    .texture = r_draw_2d.font->image->texnum,
+    .texture = R_GL_Image(r_draw_2d.font->image)->texnum,
     .first_vertex = r_draw_2d.active->num_vertexes,
     .num_vertexes = 6
   };
@@ -309,7 +309,7 @@ size_t R_Draw2DSizedString(GLint x, GLint y, const char *s, size_t len, size_t s
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
-    .texture = r_draw_2d.font->image->texnum,
+    .texture = R_GL_Image(r_draw_2d.font->image)->texnum,
     .first_vertex = r_draw_2d.active->num_vertexes
   };
 
@@ -422,7 +422,7 @@ void R_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_t *
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
-    .texture = image->texnum,
+    .texture = R_GL_Image(image)->texnum,
     .first_vertex = r_draw_2d.active->num_vertexes,
     .num_vertexes = 6
   };
@@ -509,7 +509,7 @@ void R_Draw2DFill(int32_t x, int32_t y, int32_t w, int32_t h, const color_t colo
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
-    .texture = r_draw_2d.null_texture->texnum,
+    .texture = R_GL_Image(r_draw_2d.null_texture)->texnum,
     .first_vertex = r_draw_2d.active->num_vertexes,
     .num_vertexes = 6
   };
@@ -539,7 +539,7 @@ void R_Draw2DLines(const GLint *points, size_t count, const color_t color) {
 
   r_draw_2d_arrays_t draw = {
     .mode = GL_LINE_STRIP,
-    .texture = r_draw_2d.null_texture->texnum,
+    .texture = R_GL_Image(r_draw_2d.null_texture)->texnum,
     .first_vertex = r_draw_2d.active->num_vertexes,
     .num_vertexes = (GLsizei) count
   };
@@ -734,13 +734,16 @@ void R_InitDraw2D(void) {
   r_draw_2d.null_texture->type = IMG_PROGRAM;
   r_draw_2d.null_texture->width = 1;
   r_draw_2d.null_texture->height = 1;
-  r_draw_2d.null_texture->target = GL_TEXTURE_2D;
-  r_draw_2d.null_texture->internal_format = GL_RGBA8;
-  r_draw_2d.null_texture->format = GL_RGBA;
-  r_draw_2d.null_texture->pixel_type = GL_UNSIGNED_BYTE;
-  r_draw_2d.null_texture->magnify = GL_LINEAR;
-  r_draw_2d.null_texture->minify = GL_LINEAR;
-  r_draw_2d.null_texture->levels = 1;
+
+  r_draw_2d.null_texture->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *null_gl = R_GL_Image(r_draw_2d.null_texture);
+  null_gl->target = GL_TEXTURE_2D;
+  null_gl->internal_format = GL_RGBA8;
+  null_gl->format = GL_RGBA;
+  null_gl->pixel_type = GL_UNSIGNED_BYTE;
+  null_gl->magnify = GL_LINEAR;
+  null_gl->minify = GL_LINEAR;
+  null_gl->levels = 1;
   R_UploadImage(r_draw_2d.null_texture, &(const uint32_t) { 0xffffffff });
 
   glGenVertexArrays(1, &r_draw_2d.vertex_array);

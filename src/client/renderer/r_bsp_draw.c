@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief The BSP program.
@@ -240,7 +241,7 @@ static void R_DrawBspDrawElementsMaterialStage(const r_view_t *view,
       case R_MEDIA_IMAGE:
       case R_MEDIA_ATLAS_IMAGE: {
         const r_image_t *image = (r_image_t *) stage->media;
-        glBindTexture(GL_TEXTURE_2D, image->texnum);
+        glBindTexture(GL_TEXTURE_2D, R_GL_Image(image)->texnum);
       }
         break;
       case R_MEDIA_ANIMATION: {
@@ -260,11 +261,11 @@ static void R_DrawBspDrawElementsMaterialStage(const r_view_t *view,
             lerp_frac = frame_f - floorf(frame_f);
           }
         }
-        glBindTexture(GL_TEXTURE_2D, animation->frames[frame % animation->num_frames]->texnum);
+        glBindTexture(GL_TEXTURE_2D, R_GL_Image(animation->frames[frame % animation->num_frames])->texnum);
         if (stage->cm->flags & STAGE_ANIM_LERP) {
           glUniform1f(r_bsp_program.stage.lerp, lerp_frac);
           glActiveTexture(GL_TEXTURE0 + TEXTURE_STAGE_NEXT);
-          glBindTexture(GL_TEXTURE_2D, animation->frames[(frame + 1) % animation->num_frames]->texnum);
+          glBindTexture(GL_TEXTURE_2D, R_GL_Image(animation->frames[(frame + 1) % animation->num_frames])->texnum);
           glActiveTexture(GL_TEXTURE0 + TEXTURE_STAGE);
         }
       }
@@ -272,7 +273,7 @@ static void R_DrawBspDrawElementsMaterialStage(const r_view_t *view,
       case R_MEDIA_MATERIAL: {
         const r_material_t *material = (r_material_t *) stage->media;
         glActiveTexture(GL_TEXTURE0 + TEXTURE_MATERIAL);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, material->texture->texnum);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, R_GL_Image(material->texture)->texnum);
         glActiveTexture(GL_TEXTURE0 + TEXTURE_STAGE);
       }
         break;
@@ -349,7 +350,7 @@ static inline void R_DrawBspDrawElements(const r_view_t *view,
   if (draw->material != r_bsp_bound_material) {
     r_bsp_bound_material = draw->material;
 
-    glBindTexture(GL_TEXTURE_2D_ARRAY, draw->material->texture->texnum);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, R_GL_Image(draw->material->texture)->texnum);
 
     glUniform1f(r_bsp_program.material.alpha_test, draw->material->cm->alpha_test * r_alpha_test->value);
     glUniform1f(r_bsp_program.material.roughness, draw->material->cm->roughness * r_roughness->value);
@@ -648,12 +649,16 @@ void R_InitBspProgram(void) {
 
   r_bsp_program.warp_image->width = r_bsp_program.warp_image->height = WARP_IMAGE_SIZE;
   r_bsp_program.warp_image->type = IMG_PROGRAM;
-  r_bsp_program.warp_image->target = GL_TEXTURE_2D;
-  r_bsp_program.warp_image->internal_format = GL_RGBA8;
-  r_bsp_program.warp_image->format = GL_RGBA;
-  r_bsp_program.warp_image->pixel_type = GL_UNSIGNED_BYTE;
-  r_bsp_program.warp_image->minify = GL_LINEAR_MIPMAP_LINEAR;
-  r_bsp_program.warp_image->magnify = GL_LINEAR;
+
+  r_bsp_program.warp_image->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *warp_gl = R_GL_Image(r_bsp_program.warp_image);
+
+  warp_gl->target = GL_TEXTURE_2D;
+  warp_gl->internal_format = GL_RGBA8;
+  warp_gl->format = GL_RGBA;
+  warp_gl->pixel_type = GL_UNSIGNED_BYTE;
+  warp_gl->minify = GL_LINEAR_MIPMAP_LINEAR;
+  warp_gl->magnify = GL_LINEAR;
 
   byte data[WARP_IMAGE_SIZE][WARP_IMAGE_SIZE][4];
 

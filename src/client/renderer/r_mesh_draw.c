@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief The program.
@@ -127,7 +128,7 @@ static void R_DrawMeshEntityMaterialStage(const r_entity_t *e, const r_mesh_face
       case R_MEDIA_IMAGE:
       case R_MEDIA_ATLAS_IMAGE: {
         const r_image_t *image = (r_image_t *) stage->media;
-        glBindTexture(GL_TEXTURE_2D, image->texnum);
+        glBindTexture(GL_TEXTURE_2D, R_GL_Image(image)->texnum);
       }
         break;
       default:
@@ -276,7 +277,7 @@ static void R_DrawMeshEntityFace(const r_entity_t *e,
     glVertexAttribPointer(8, 3, GL_FLOAT, GL_FALSE, sizeof(r_mesh_vertex_t), (GLvoid *) (frame_offset + offsetof(r_mesh_vertex_t, bitangent)));
   }
 
-  glBindTexture(GL_TEXTURE_2D_ARRAY, material->texture->texnum);
+  glBindTexture(GL_TEXTURE_2D_ARRAY, R_GL_Image(material->texture)->texnum);
 
   glUniform1i(r_mesh_program.material.surface, material->cm->surface);
   glUniform1f(r_mesh_program.material.alpha_test, material->cm->alpha_test * r_alpha_test->value);

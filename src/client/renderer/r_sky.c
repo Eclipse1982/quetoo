@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 #define SKY_DISTANCE (MAX_WORLD_COORD)
 
@@ -111,7 +112,7 @@ static void R_DrawSkyDrawElementsMaterialStage(const r_view_t *view,
     switch (stage->media->type) {
       case R_MEDIA_IMAGE: {
         const r_image_t *image = (r_image_t *) stage->media;
-        glBindTexture(GL_TEXTURE_2D, image->texnum);
+        glBindTexture(GL_TEXTURE_2D, R_GL_Image(image)->texnum);
       }
         break;
       default:

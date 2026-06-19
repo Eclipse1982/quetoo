@@ -110,6 +110,9 @@ typedef enum {
 
 /**
  * @brief Images are referenced by materials, models, entities, particles, etc.
+ *
+ * GL-private fields (target, levels, filters, formats, texnum, buffer) live in
+ * r_gl_image_t, allocated by the GL backend and pointed to by @c backend.
  */
 typedef struct {
 
@@ -126,47 +129,15 @@ typedef struct {
   /**
    * @brief The image width, height and depth (or layers).
    */
-  GLint width, height, depth;
+  int32_t width, height, depth;
 
   /**
-   * @brief The target to bind this texture.
+   * @brief Opaque pointer to the backend-private image record.
+   *
+   * For the GL backend this points at an r_gl_image_t allocated in
+   * R_SetupImage and freed in R_FreeImage.
    */
-  GLenum target;
-
-  /**
-   * @brief The number of mipmap levels to allocate, typically `log2(Maxi(w, h)) + 1`.
-   */
-  GLsizei levels;
-
-  /**
-   * @brief The minification and magnification filters, typically `GL_LINEAR`.
-   */
-  GLenum minify, magnify;
-
-  /**
-   * @brief The internal pixel format, typically `GL_RGB` or `GL_RGBA`, but may be a sized value.
-   */
-  GLenum internal_format;
-
-  /**
-   * @brief The pixel format, typically `GL_RGB` or `GL_RGBA`.
-   */
-  GLenum format;
-
-  /**
-   * @brief The pixel data type, typically `GL_UNSIGNED_BYTE`.
-   */
-  GLenum pixel_type;
-
-  /**
-   * @brief The buffer object name, for `GL_TEXTURE_BUFFER` (TBO).
-   */
-  GLuint buffer;
-
-  /**
-   * @brief The texture name.
-   */
-  GLuint texnum;
+  void *backend;
 } r_image_t;
 
 /**

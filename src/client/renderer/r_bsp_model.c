@@ -20,7 +20,7 @@
  */
 
 #include "r_local.h"
-#include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Loads BSP plane data from the collision model into renderer plane structures.
@@ -421,13 +421,16 @@ static void R_LoadBspVoxels(r_model_t *mod) {
   out->caustics->width = out->size.x;
   out->caustics->height = out->size.y;
   out->caustics->depth = out->size.z;
-  out->caustics->target = GL_TEXTURE_3D;
-  out->caustics->levels = levels;
-  out->caustics->minify = GL_LINEAR_MIPMAP_LINEAR;
-  out->caustics->magnify = GL_LINEAR;
-  out->caustics->internal_format = GL_RGB8;
-  out->caustics->format = GL_RGB;
-  out->caustics->pixel_type = GL_UNSIGNED_BYTE;
+
+  out->caustics->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *caustics_gl = R_GL_Image(out->caustics);
+  caustics_gl->target = GL_TEXTURE_3D;
+  caustics_gl->levels = levels;
+  caustics_gl->minify = GL_LINEAR_MIPMAP_LINEAR;
+  caustics_gl->magnify = GL_LINEAR;
+  caustics_gl->internal_format = GL_RGB8;
+  caustics_gl->format = GL_RGB;
+  caustics_gl->pixel_type = GL_UNSIGNED_BYTE;
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_VOXEL_CAUSTICS);
   R_UploadImage(out->caustics, caustics_data);
@@ -441,12 +444,15 @@ static void R_LoadBspVoxels(r_model_t *mod) {
   out->light_data->width = out->size.x;
   out->light_data->height = out->size.y;
   out->light_data->depth = out->size.z;
-  out->light_data->target = GL_TEXTURE_3D;
-  out->light_data->minify = GL_NEAREST;
-  out->light_data->magnify = GL_NEAREST;
-  out->light_data->internal_format = GL_RG32I;
-  out->light_data->format = GL_RG_INTEGER;
-  out->light_data->pixel_type = GL_INT;
+
+  out->light_data->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *light_data_gl = R_GL_Image(out->light_data);
+  light_data_gl->target = GL_TEXTURE_3D;
+  light_data_gl->minify = GL_NEAREST;
+  light_data_gl->magnify = GL_NEAREST;
+  light_data_gl->internal_format = GL_RG32I;
+  light_data_gl->format = GL_RG_INTEGER;
+  light_data_gl->pixel_type = GL_INT;
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_VOXEL_LIGHT_DATA);
   R_UploadImage(out->light_data, (const byte *) light_data);
@@ -462,9 +468,12 @@ static void R_LoadBspVoxels(r_model_t *mod) {
   out->light_indices = (r_image_t *) R_AllocMedia("voxel_light_indices", sizeof(r_image_t), R_MEDIA_IMAGE);
   out->light_indices->media.Free = R_FreeImage;
   out->light_indices->type = IMG_VOXELS;
-  out->light_indices->target = GL_TEXTURE_BUFFER;
-  out->light_indices->internal_format = GL_R32I;
-  out->light_indices->buffer = out->light_indices_buffer;
+
+  out->light_indices->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *light_indices_gl = R_GL_Image(out->light_indices);
+  light_indices_gl->target = GL_TEXTURE_BUFFER;
+  light_indices_gl->internal_format = GL_R32I;
+  light_indices_gl->buffer = out->light_indices_buffer;
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_VOXEL_LIGHT_INDICES);
   R_SetupImage(out->light_indices);
@@ -477,13 +486,16 @@ static void R_LoadBspVoxels(r_model_t *mod) {
   out->occlusion->width = out->size.x;
   out->occlusion->height = out->size.y;
   out->occlusion->depth = out->size.z;
-  out->occlusion->target = GL_TEXTURE_3D;
-  out->occlusion->levels = levels;
-  out->occlusion->minify = GL_LINEAR_MIPMAP_LINEAR;
-  out->occlusion->magnify = GL_LINEAR;
-  out->occlusion->internal_format = GL_RG8;
-  out->occlusion->format = GL_RG;
-  out->occlusion->pixel_type = GL_UNSIGNED_BYTE;
+
+  out->occlusion->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *occlusion_gl = R_GL_Image(out->occlusion);
+  occlusion_gl->target = GL_TEXTURE_3D;
+  occlusion_gl->levels = levels;
+  occlusion_gl->minify = GL_LINEAR_MIPMAP_LINEAR;
+  occlusion_gl->magnify = GL_LINEAR;
+  occlusion_gl->internal_format = GL_RG8;
+  occlusion_gl->format = GL_RG;
+  occlusion_gl->pixel_type = GL_UNSIGNED_BYTE;
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_VOXEL_OCCLUSION);
   R_UploadImage(out->occlusion, occlusion_data);

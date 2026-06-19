@@ -24,6 +24,63 @@
 #include "r_types.h"
 
 /**
+ * @brief GL-private image fields, allocated per r_image_t.
+ *
+ * The parent r_image_t carries only backend-neutral fields (media, type,
+ * width, height, depth) and a void *backend pointing at this record.
+ */
+typedef struct {
+
+  /**
+   * @brief The texture target (e.g. GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP).
+   */
+  GLenum target;
+
+  /**
+   * @brief The number of mipmap levels.
+   */
+  GLsizei levels;
+
+  /**
+   * @brief The minification and magnification filters.
+   */
+  GLenum minify, magnify;
+
+  /**
+   * @brief The internal pixel format.
+   */
+  GLenum internal_format;
+
+  /**
+   * @brief The pixel format.
+   */
+  GLenum format;
+
+  /**
+   * @brief The pixel data type.
+   */
+  GLenum pixel_type;
+
+  /**
+   * @brief The buffer object name, for GL_TEXTURE_BUFFER (TBO).
+   */
+  GLuint buffer;
+
+  /**
+   * @brief The texture name.
+   */
+  GLuint texnum;
+
+} r_gl_image_t;
+
+/**
+ * @brief Returns the GL-private image record for the given image.
+ */
+static inline r_gl_image_t *R_GL_Image(const r_image_t *img) {
+  return (r_gl_image_t *) img->backend;
+}
+
+/**
  * @brief GL-private framebuffer fields, allocated per r_framebuffer_t.
  *
  * The parent r_framebuffer_t carries only backend-neutral fields (width,

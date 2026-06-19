@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief The decal shader program.
@@ -411,8 +412,9 @@ void R_DrawDecals(const r_view_t *view) {
 
       glBindVertexArray(d->vertex_array);
 
-      assert(d->image->texnum);
-      glBindTexture(GL_TEXTURE_2D, d->image->texnum);
+      const r_gl_image_t *gl = R_GL_Image((const r_image_t *) d->image);
+      assert(gl->texnum);
+      glBindTexture(GL_TEXTURE_2D, gl->texnum);
 
       glDrawArrays(GL_TRIANGLES, 0, d->triangles->len * 3);
 

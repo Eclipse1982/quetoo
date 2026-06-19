@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Screenshot types.
@@ -164,60 +165,67 @@ void R_Screenshot_f(void) {
  * @brief Creates the base image state for the image.
  */
 void R_SetupImage(r_image_t *image) {
-  
+
   assert(image);
   assert(image->type);
-  assert(image->target);
-  assert(image->internal_format);
 
-  if (image->texnum == 0) {
-    glGenTextures(1, &(image->texnum));
+  if (image->backend == NULL) {
+    image->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
   }
 
-  glBindTexture(image->target, image->texnum);
+  r_gl_image_t *gl = R_GL_Image(image);
 
-  if (image->target == GL_TEXTURE_BUFFER) {
+  assert(gl->target);
+  assert(gl->internal_format);
 
-    assert(image->buffer);
-    glTexBuffer(GL_TEXTURE_BUFFER, image->internal_format, image->buffer);
+  if (gl->texnum == 0) {
+    glGenTextures(1, &gl->texnum);
+  }
+
+  glBindTexture(gl->target, gl->texnum);
+
+  if (gl->target == GL_TEXTURE_BUFFER) {
+
+    assert(gl->buffer);
+    glTexBuffer(GL_TEXTURE_BUFFER, gl->internal_format, gl->buffer);
 
   } else {
 
-    assert(image->minify);
-    assert(image->magnify);
-    assert(image->format);
-    assert(image->pixel_type);
+    assert(gl->minify);
+    assert(gl->magnify);
+    assert(gl->format);
+    assert(gl->pixel_type);
 
-    glTexParameteri(image->target, GL_TEXTURE_MIN_FILTER, image->minify);
-    glTexParameteri(image->target, GL_TEXTURE_MAG_FILTER, image->magnify);
-    glTexParameterf(image->target, GL_TEXTURE_MAX_ANISOTROPY, r_image_state.anisotropy);
+    glTexParameteri(gl->target, GL_TEXTURE_MIN_FILTER, gl->minify);
+    glTexParameteri(gl->target, GL_TEXTURE_MAG_FILTER, gl->magnify);
+    glTexParameterf(gl->target, GL_TEXTURE_MAX_ANISOTROPY, r_image_state.anisotropy);
 
     switch (image->type) {
       case IMG_CUBEMAP:
       case IMG_VOXELS:
-        glTexParameteri(image->target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(image->target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(image->target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexParameteri(gl->target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(gl->target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(gl->target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
       default:
         break;
     }
 
-    if (image->levels == 0) {
-      switch (image->minify) {
+    if (gl->levels == 0) {
+      switch (gl->minify) {
         case GL_LINEAR_MIPMAP_LINEAR:
         case GL_LINEAR_MIPMAP_NEAREST:
-          image->levels = floorf(log2f(Mini(image->width, image->height))) + 1;
+          gl->levels = floorf(log2f(Mini(image->width, image->height))) + 1;
           break;
         default:
-          image->levels = 1;
+          gl->levels = 1;
           break;
       }
     }
 
     if (image->depth) {
-      glTexStorage3D(image->target, image->levels, image->internal_format, image->width, image->height, image->depth);
+      glTexStorage3D(gl->target, gl->levels, gl->internal_format, image->width, image->height, image->depth);
     } else {
-      glTexStorage2D(image->target, image->levels, image->internal_format, image->width, image->height);
+      glTexStorage2D(gl->target, gl->levels, gl->internal_format, image->width, image->height);
     }
   }
 
@@ -237,22 +245,24 @@ void R_UploadImageTarget(r_image_t *image, GLenum target, const void *data) {
   assert(image);
   assert(target);
 
-  if (image->texnum == 0) {
+  if (image->backend == NULL || R_GL_Image(image)->texnum == 0) {
     R_SetupImage(image);
   }
 
-  glBindTexture(image->target, image->texnum);
+  const r_gl_image_t *gl = R_GL_Image(image);
+
+  glBindTexture(gl->target, gl->texnum);
 
   if (data) {
     if (image->depth > 1) {
-      glTexSubImage3D(target, 0, 0, 0, 0, image->width, image->height, image->depth, image->format, image->pixel_type, data);
+      glTexSubImage3D(target, 0, 0, 0, 0, image->width, image->height, image->depth, gl->format, gl->pixel_type, data);
     } else {
-      glTexSubImage2D(target, 0, 0, 0, image->width, image->height, image->format, image->pixel_type, data);
+      glTexSubImage2D(target, 0, 0, 0, image->width, image->height, gl->format, gl->pixel_type, data);
     }
   }
 
-  if (image->levels > 1) {
-    glGenerateMipmap(image->target);
+  if (gl->levels > 1) {
+    glGenerateMipmap(gl->target);
   }
 
   R_GetError(image->media.name);
@@ -264,7 +274,7 @@ void R_UploadImageTarget(r_image_t *image, GLenum target, const void *data) {
  * @param data The pixel data.
  */
 void R_UploadImage(r_image_t *image, const void *data) {
-  R_UploadImageTarget(image, image->target, data);
+  R_UploadImageTarget(image, R_GL_Image(image)->target, data);
 }
 
 
@@ -290,9 +300,17 @@ void R_FreeImage(r_media_t *media) {
 
   r_image_t *image = (r_image_t *) media;
 
-  glDeleteTextures(1, &image->texnum);
+  if (image->backend) {
+    r_gl_image_t *gl = R_GL_Image(image);
 
-  image->texnum = 0;
+    if (gl->texnum) {
+      glDeleteTextures(1, &gl->texnum);
+      gl->texnum = 0;
+    }
+
+    Mem_Free(image->backend);
+    image->backend = NULL;
+  }
 }
 
 /**
@@ -336,13 +354,17 @@ r_image_t *R_LoadImage(const char *name, r_image_type_t type) {
 
     image->width = surface->w / 4;
     image->height = surface->h / 3;
-    image->target = GL_TEXTURE_CUBE_MAP;
-    image->internal_format = GL_RGB8;
-    image->format = GL_RGB;
-    image->pixel_type = GL_UNSIGNED_BYTE;
-    image->magnify = GL_LINEAR;
-    image->minify = GL_LINEAR_MIPMAP_LINEAR;
-    image->levels = 8;
+
+    image->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+    r_gl_image_t *gl = R_GL_Image(image);
+
+    gl->target = GL_TEXTURE_CUBE_MAP;
+    gl->internal_format = GL_RGB8;
+    gl->format = GL_RGB;
+    gl->pixel_type = GL_UNSIGNED_BYTE;
+    gl->magnify = GL_LINEAR;
+    gl->minify = GL_LINEAR_MIPMAP_LINEAR;
+    gl->levels = 8;
 
     // right left front back up down
     const vec2s_t offsets[] = {
@@ -398,12 +420,16 @@ r_image_t *R_LoadImage(const char *name, r_image_type_t type) {
   } else {
     image->width = surface->w;
     image->height = surface->h;
-    image->target = GL_TEXTURE_2D;
-    image->internal_format = GL_RGBA8;
-    image->format = GL_RGBA;
-    image->pixel_type = GL_UNSIGNED_BYTE;
-    image->magnify = GL_LINEAR;
-    image->minify = GL_LINEAR_MIPMAP_LINEAR;
+
+    image->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+    r_gl_image_t *gl = R_GL_Image(image);
+
+    gl->target = GL_TEXTURE_2D;
+    gl->internal_format = GL_RGBA8;
+    gl->format = GL_RGBA;
+    gl->pixel_type = GL_UNSIGNED_BYTE;
+    gl->magnify = GL_LINEAR;
+    gl->minify = GL_LINEAR_MIPMAP_LINEAR;
 
     R_UploadImage(image, surface->pixels);
   }
@@ -420,7 +446,9 @@ r_image_t *R_LoadImage(const char *name, r_image_type_t type) {
  */
 static void R_DumpImage(const r_image_t *image, const char *output, bool mipmap, bool raw) {
 
-  if (image->format != GL_RGB && image->format != GL_RGBA) {
+  const r_gl_image_t *gl = R_GL_Image(image);
+
+  if (gl->format != GL_RGB && gl->format != GL_RGBA) {
     Com_Warn("Skipped %s due to format\n", image->media.name);
     return;
   }
@@ -435,33 +463,33 @@ static void R_DumpImage(const r_image_t *image, const char *output, bool mipmap,
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
-  glBindTexture(image->target, image->texnum);
+  glBindTexture(gl->target, gl->texnum);
 
   int32_t width, height, depth, mips;
 
-  glGetTexLevelParameteriv(image->target, 0, GL_TEXTURE_WIDTH, &width);
-  glGetTexLevelParameteriv(image->target, 0, GL_TEXTURE_HEIGHT, &height);
-  glGetTexLevelParameteriv(image->target, 0, GL_TEXTURE_DEPTH, &depth);
+  glGetTexLevelParameteriv(gl->target, 0, GL_TEXTURE_WIDTH, &width);
+  glGetTexLevelParameteriv(gl->target, 0, GL_TEXTURE_HEIGHT, &height);
+  glGetTexLevelParameteriv(gl->target, 0, GL_TEXTURE_DEPTH, &depth);
 
   if (image->type == IMG_CUBEMAP) {
     depth = 6;
   }
 
-  if (image->levels > 1) {
-    glGetTexParameteriv(image->target, GL_TEXTURE_MAX_LEVEL, &mips);
+  if (gl->levels > 1) {
+    glGetTexParameteriv(gl->target, GL_TEXTURE_MAX_LEVEL, &mips);
   } else {
     mips = 0;
   }
 
   R_GetError("");
 
-  int32_t bpp = (image->format == GL_RGBA ? 4 : 3);
+  int32_t bpp = (gl->format == GL_RGBA ? 4 : 3);
   GLubyte *pixels = Mem_Malloc(width * height * depth * bpp);
   GLubyte *pixels_start = pixels;
 
   for (int32_t level = 0; level <= mips; level++) {
 
-    glGetTexImage(image->target, level, image->format, GL_UNSIGNED_BYTE, pixels);
+    glGetTexImage(gl->target, level, gl->format, GL_UNSIGNED_BYTE, pixels);
 
     if (glGetError() != GL_NO_ERROR) {
       break;
@@ -469,8 +497,8 @@ static void R_DumpImage(const r_image_t *image, const char *output, bool mipmap,
 
     int32_t scaled_width, scaled_height;
 
-    glGetTexLevelParameteriv(image->target, level, GL_TEXTURE_WIDTH, &scaled_width);
-    glGetTexLevelParameteriv(image->target, level, GL_TEXTURE_HEIGHT, &scaled_height);
+    glGetTexLevelParameteriv(gl->target, level, GL_TEXTURE_WIDTH, &scaled_width);
+    glGetTexLevelParameteriv(gl->target, level, GL_TEXTURE_HEIGHT, &scaled_height);
 
     if (scaled_width <= 0 || scaled_height <= 0) {
       break;
@@ -540,7 +568,7 @@ static void R_DumpImages_enumerator(const r_media_t *media, void *data) {
     const r_image_t *image = (const r_image_t *) media;
     char path[MAX_OS_PATH];
 
-    g_snprintf(path, sizeof(path), "imgdmp/%i", image->texnum);
+    g_snprintf(path, sizeof(path), "imgdmp/%i", R_GL_Image(image)->texnum);
 
     R_DumpImage(image, path, true, false);
   }

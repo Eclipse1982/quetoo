@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Register event listener for materials.
@@ -230,12 +231,15 @@ static r_material_t *R_ResolveMaterial(cm_material_t *cm) {
 
   material->texture = (r_image_t *) R_AllocMedia(va("%s_texture", material->cm->basename), sizeof(r_image_t), R_MEDIA_IMAGE);
   material->texture->type = IMG_MATERIAL;
-  material->texture->target = GL_TEXTURE_2D;
-  material->texture->internal_format = GL_RGBA8;
-  material->texture->format = GL_RGBA;
-  material->texture->pixel_type = GL_UNSIGNED_BYTE;
-  material->texture->minify = GL_LINEAR_MIPMAP_LINEAR;
-  material->texture->magnify = GL_LINEAR;
+
+  material->texture->backend = Mem_TagMalloc(sizeof(r_gl_image_t), MEM_TAG_RENDERER);
+  r_gl_image_t *tex_gl = R_GL_Image(material->texture);
+  tex_gl->target = GL_TEXTURE_2D;
+  tex_gl->internal_format = GL_RGBA8;
+  tex_gl->format = GL_RGBA;
+  tex_gl->pixel_type = GL_UNSIGNED_BYTE;
+  tex_gl->minify = GL_LINEAR_MIPMAP_LINEAR;
+  tex_gl->magnify = GL_LINEAR;
 
   R_RegisterDependency((r_media_t *) material, (r_media_t *) material->texture);
 
@@ -300,7 +304,7 @@ static r_material_t *R_ResolveMaterial(cm_material_t *cm) {
       }
 
       material->texture->depth = 4;
-      material->texture->target = GL_TEXTURE_2D_ARRAY;
+      R_GL_Image(material->texture)->target = GL_TEXTURE_2D_ARRAY;
 
       byte *data = malloc(layer_size * material->texture->depth);
 
