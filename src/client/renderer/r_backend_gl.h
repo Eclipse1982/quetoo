@@ -174,3 +174,11 @@ void R_GL_Draw2DImage(int32_t x, int32_t y, int32_t w, int32_t h, const r_image_
 void R_GL_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_framebuffer_t *framebuffer, const color_t color);
 size_t R_GL_Draw2DString(int32_t x, int32_t y, const char *s, const color_t color);
 void R_GL_Draw2DLines(const int32_t *points, size_t count, const color_t color);
+
+r_model_t *R_GL_LoadModel(const char *name);
+void R_GL_LoadSky(void);
+void R_GL_CompileAtlas(r_atlas_t *atlas);
+void R_GL_DrawPlayerModelView(r_view_t *view);
+void R_GL_Screenshot(r_view_t *view);
+void R_GL_BeginLoading(void);
+void R_GL_EndLoading(void);

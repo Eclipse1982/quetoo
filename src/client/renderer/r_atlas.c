@@ -134,7 +134,7 @@ static void R_CompileAtlas_Node(gpointer data, gpointer user_data) {
 /**
  * @brief Compiles the specified atlas.
  */
-void R_CompileAtlas(r_atlas_t *atlas) {
+void R_GL_CompileAtlas(r_atlas_t *atlas) {
 
   if (!atlas->dirty) {
     return;
@@ -197,4 +197,11 @@ void R_CompileAtlas(r_atlas_t *atlas) {
   }
 
   R_RegisterDependency((r_media_t *) atlas, (r_media_t *) atlas->image);
+}
+
+/**
+ * @brief Compiles the specified atlas.
+ */
+void R_CompileAtlas(r_atlas_t *atlas) {
+  r_backend->CompileAtlas(atlas);
 }

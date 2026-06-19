@@ -317,13 +317,9 @@ void R_GL_DrawMainView(r_view_t *view) {
 }
 
 /**
- * @brief Entry point for drawing the player model view.
- * @details Intentionally GL-direct: this function is not routed through the
- * r_backend vtable because it shares frame state with the GL backend's main
- * frame path. It will move behind the backend interface when a second backend
- * is introduced.
+ * @brief GL body for drawing the player model preview into its off-screen framebuffer.
  */
-void R_DrawPlayerModelView(r_view_t *view) {
+void R_GL_DrawPlayerModelView(r_view_t *view) {
 
   assert(view);
   assert(view->framebuffer);
@@ -348,6 +344,13 @@ void R_DrawPlayerModelView(r_view_t *view) {
   
   glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT0 });
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+/**
+ * @brief Entry point for drawing the player model preview into its off-screen framebuffer.
+ */
+void R_DrawPlayerModelView(r_view_t *view) {
+  r_backend->DrawPlayerModelView(view);
 }
 
 /**

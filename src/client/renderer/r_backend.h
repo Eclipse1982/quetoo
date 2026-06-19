@@ -138,6 +138,41 @@ typedef struct r_backend_s {
    * @brief Draws a polyline through the given screen-space point list.
    */
   void (*Draw2DLines)(const int32_t *points, size_t count, const color_t color);
+
+  /**
+   * @brief Loads (or returns a cached) model by name.
+   */
+  r_model_t *(*LoadModel)(const char *name);
+
+  /**
+   * @brief Loads the sky cubemap specified in worldspawn.
+   */
+  void (*LoadSky)(void);
+
+  /**
+   * @brief Uploads the atlas image to the GPU and generates mipmaps.
+   */
+  void (*CompileAtlas)(r_atlas_t *atlas);
+
+  /**
+   * @brief Draws the player model preview into its off-screen framebuffer.
+   */
+  void (*DrawPlayerModelView)(r_view_t *view);
+
+  /**
+   * @brief Captures a screenshot to the user's directory, if requested.
+   */
+  void (*Screenshot)(r_view_t *view);
+
+  /**
+   * @brief Prepares the media subsystem for a new loading pass.
+   */
+  void (*BeginLoading)(void);
+
+  /**
+   * @brief Frees stale media that was not retained during the loading pass.
+   */
+  void (*EndLoading)(void);
 } r_backend_t;
 
 /**

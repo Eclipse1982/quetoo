@@ -295,7 +295,7 @@ void R_ShutdownSky(void) {
 /**
  * @brief Loads the sky cubemap specified in worldspawn.
  */
-void R_LoadSky(void) {
+void R_GL_LoadSky(void) {
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_SKY);
 
@@ -320,4 +320,11 @@ void R_LoadSky(void) {
   }
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_DIFFUSEMAP);
+}
+
+/**
+ * @brief Loads the sky cubemap specified in worldspawn.
+ */
+void R_LoadSky(void) {
+  r_backend->LoadSky();
 }

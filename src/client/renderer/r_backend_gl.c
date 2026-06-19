@@ -45,6 +45,13 @@ static r_backend_t r_backend_gl = {
   .Draw2DFramebuffer = R_GL_Draw2DFramebuffer,
   .Draw2DString = R_GL_Draw2DString,
   .Draw2DLines = R_GL_Draw2DLines,
+  .LoadModel = R_GL_LoadModel,
+  .LoadSky = R_GL_LoadSky,
+  .CompileAtlas = R_GL_CompileAtlas,
+  .DrawPlayerModelView = R_GL_DrawPlayerModelView,
+  .Screenshot = R_GL_Screenshot,
+  .BeginLoading = R_GL_BeginLoading,
+  .EndLoading = R_GL_EndLoading,
 };
 
 r_backend_t *r_backend = &r_backend_gl;

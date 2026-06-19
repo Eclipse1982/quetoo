@@ -192,7 +192,7 @@ void R_FreeMedia(r_media_t *media) {
 /**
  * @brief Prepares the media subsystem for loading.
  */
-void R_BeginLoading(void) {
+void R_GL_BeginLoading(void) {
   int32_t s;
 
   do {
@@ -203,10 +203,24 @@ void R_BeginLoading(void) {
 }
 
 /**
+ * @brief Prepares the media subsystem for loading.
+ */
+void R_BeginLoading(void) {
+  r_backend->BeginLoading();
+}
+
+/**
+ * @brief Frees any media that has a stale seed and is not explicitly retained.
+ */
+void R_GL_EndLoading(void) {
+  g_hash_table_foreach_remove(r_media_state.media, R_FreeMedia_, (void *) 0);
+}
+
+/**
  * @brief Frees any media that has a stale seed and is not explicitly retained.
  */
 void R_EndLoading(void) {
-  g_hash_table_foreach_remove(r_media_state.media, R_FreeMedia_, (void *) 0);
+  r_backend->EndLoading();
 }
 
 /**

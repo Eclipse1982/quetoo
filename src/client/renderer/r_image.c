@@ -125,7 +125,7 @@ static void R_Screenshot_encode(void *data) {
 /**
  * @brief Captures a screenshot, if requested, writing it to the user's directory.
  */
-void R_Screenshot(r_view_t *view) {
+void R_GL_Screenshot(r_view_t *view) {
   const SDL_Rect viewport = r_context.viewport;
   
   SDL_Surface *surface = NULL;
@@ -147,6 +147,13 @@ void R_Screenshot(r_view_t *view) {
   Thread_Create(R_Screenshot_encode, surface, THREAD_NO_WAIT);
 
   r_image_state.screenshot = SCREENSHOT_NONE;
+}
+
+/**
+ * @brief Captures a screenshot, if requested, writing it to the user's directory.
+ */
+void R_Screenshot(r_view_t *view) {
+  r_backend->Screenshot(view);
 }
 
 /**

@@ -26,7 +26,7 @@ r_models_t r_models;
 /**
  * @brief Loads the model by the specified name.
  */
-r_model_t *R_LoadModel(const char *name) {
+r_model_t *R_GL_LoadModel(const char *name) {
   char key[MAX_QPATH];
 
   if (!name || !name[0]) {
@@ -100,6 +100,13 @@ r_model_t *R_LoadModel(const char *name) {
   }
 
   return mod;
+}
+
+/**
+ * @brief Loads the model by the specified name.
+ */
+r_model_t *R_LoadModel(const char *name) {
+  return r_backend->LoadModel(name);
 }
 
 /**
