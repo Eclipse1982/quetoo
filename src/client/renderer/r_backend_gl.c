@@ -55,8 +55,8 @@ static r_backend_t r_backend_gl = {
   .CompileAtlas = R_GL_CompileAtlas,
   .DrawPlayerModelView = R_GL_DrawPlayerModelView,
   .Screenshot = R_GL_Screenshot,
-  .BeginLoading = R_GL_BeginLoading,
-  .EndLoading = R_GL_EndLoading,
+  .BeginLoading = R_BeginLoading_,
+  .EndLoading = R_EndLoading_,
 };
 
 r_backend_t *r_backend = &r_backend_gl;

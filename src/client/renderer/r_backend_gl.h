@@ -180,5 +180,3 @@ void R_GL_LoadSky(void);
 void R_GL_CompileAtlas(r_atlas_t *atlas);
 void R_GL_DrawPlayerModelView(r_view_t *view);
 void R_GL_Screenshot(r_view_t *view);
-void R_GL_BeginLoading(void);
-void R_GL_EndLoading(void);

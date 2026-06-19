@@ -218,10 +218,6 @@ static void R_VK_DrawPlayerModelView(r_view_t *view) {}
 
 static void R_VK_Screenshot(r_view_t *view) {}
 
-static void R_VK_BeginLoading(void) {}
-
-static void R_VK_EndLoading(void) {}
-
 r_backend_t r_backend_vk = {
   .name = "vulkan",
   .Init = R_VK_Init,
@@ -249,8 +245,8 @@ r_backend_t r_backend_vk = {
   .CompileAtlas = R_VK_CompileAtlas,
   .DrawPlayerModelView = R_VK_DrawPlayerModelView,
   .Screenshot = R_VK_Screenshot,
-  .BeginLoading = R_VK_BeginLoading,
-  .EndLoading = R_VK_EndLoading,
+  .BeginLoading = R_BeginLoading_,
+  .EndLoading = R_EndLoading_,
 };
 
 #endif /* BUILD_VULKAN */
