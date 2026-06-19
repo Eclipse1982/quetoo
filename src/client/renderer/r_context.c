@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 r_context_t r_context;
 

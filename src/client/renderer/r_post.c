@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Vertex type for fullscreen post-processing quads.

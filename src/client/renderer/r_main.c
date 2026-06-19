@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 r_config_t r_config;
 r_uniforms_t r_uniforms;
@@ -315,6 +316,10 @@ void R_GL_DrawMainView(r_view_t *view) {
 
 /**
  * @brief Entry point for drawing the player model view.
+ * @details Intentionally GL-direct: this function is not routed through the
+ * r_backend vtable because it shares frame state with the GL backend's main
+ * frame path. It will move behind the backend interface when a second backend
+ * is introduced.
  */
 void R_DrawPlayerModelView(r_view_t *view) {
 

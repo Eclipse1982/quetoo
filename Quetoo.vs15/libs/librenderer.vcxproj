@@ -56,6 +56,7 @@
     <ClInclude Include="..\..\src\client\renderer\r_animation.h" />
     <ClInclude Include="..\..\src\client\renderer\r_atlas.h" />
     <ClInclude Include="..\..\src\client\renderer\r_backend.h" />
+    <ClInclude Include="..\..\src\client\renderer\r_backend_gl.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_draw.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_model.h" />
     <ClInclude Include="..\..\src\client\renderer\r_context.h" />

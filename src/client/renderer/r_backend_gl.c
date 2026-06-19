@@ -21,17 +21,7 @@
 
 #include "r_local.h"
 #include "r_backend.h"
-
-// Declared in the renderer GL TUs (r_main.c, r_post.c, r_context.c).
-extern void R_GL_Init(void);
-extern void R_GL_Shutdown(void);
-extern void R_GL_BeginFrame(void);
-extern void R_GL_DrawViewDepth(r_view_t *view);
-extern void R_GL_DrawMainView(r_view_t *view);
-extern void R_GL_DrawPost(const r_view_t *view);
-extern void R_GL_EndFrame(void);
-extern void R_GL_InitView(r_view_t *view);
-extern void R_GL_UpdateContext(void);
+#include "r_backend_gl.h"
 
 static r_backend_t r_backend_gl = {
   .name = "gl",
@@ -49,7 +39,9 @@ static r_backend_t r_backend_gl = {
 r_backend_t *r_backend = &r_backend_gl;
 
 /**
- * @brief Selects the active rendering backend from the `r_backend` cvar.
+ * @brief Selects the active rendering backend.
+ * @details Only the OpenGL backend exists today; a cvar-driven selector will
+ * be added alongside the second backend.
  */
 void R_SelectBackend(void) {
   // Only "gl" exists today; Vulkan is added in a later sub-project.

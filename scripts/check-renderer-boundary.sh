@@ -7,8 +7,12 @@
 #
 # Checks:
 #   1. No GL tokens anywhere under src/cgame.
-#   2. cgame.h public ABI must be GL-free (explicit, belt-and-suspenders).
-#   3. Only files under src/client/renderer/ may #include r_gl.h or glad/.
+#   2. Only files under src/client/renderer/ may #include r_gl.h or glad/.
+#
+# Scope note: GL token scanning is enforced for src/cgame only. Non-renderer
+# client .c/.h files (src/client/*.c, src/client/ui/**) legitimately call into
+# the renderer via its public API and are intentionally not scanned here;
+# tightening that boundary is future work.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,14 +27,7 @@ if grep -rnE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GL_[A-Z_]+)\b|\br_gl\.h\b|g
   status=1
 fi
 
-# 2. cgame.h public ABI must be GL-free.
-if grep -nE '\b(GLint|GLuint|GLenum|GLsizei|GLfloat|GL_[A-Z_]+)\b' \
-     "$root/src/cgame/cgame.h" 2>/dev/null; then
-  echo "BOUNDARY VIOLATION: OpenGL tokens in cgame.h public ABI" >&2
-  status=1
-fi
-
-# 3. Only src/client/renderer/ files may include r_gl.h or glad/.
+# 2. Only src/client/renderer/ files may include r_gl.h or glad/.
 #    Flag any match outside that directory tree:
 #      - src/cgame/**
 #      - src/client/ui/**

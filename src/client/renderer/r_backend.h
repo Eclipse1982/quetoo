@@ -89,6 +89,8 @@ typedef struct r_backend_s {
 extern r_backend_t *r_backend;
 
 /**
- * @brief Selects the active rendering backend from the `r_backend` cvar.
+ * @brief Selects the active rendering backend.
+ * @details Only the OpenGL backend exists today; a cvar-driven selector will
+ * be added alongside the second backend.
  */
 void R_SelectBackend(void);

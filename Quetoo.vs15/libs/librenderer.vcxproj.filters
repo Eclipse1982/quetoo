@@ -223,6 +223,9 @@
     <ClInclude Include="..\..\src\client\renderer\r_backend.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\client\renderer\r_backend_gl.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\client\renderer\r_bsp_draw.h">
       <Filter>src</Filter>
     </ClInclude>

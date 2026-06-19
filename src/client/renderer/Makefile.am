@@ -6,6 +6,7 @@ noinst_HEADERS = \
 	r_animation.h \
 	r_atlas.h \
 	r_backend.h \
+	r_backend_gl.h \
 	r_bsp_draw.h \
 	r_bsp_model.h \
 	r_context.h \
