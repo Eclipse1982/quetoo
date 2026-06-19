@@ -136,6 +136,10 @@ jobs:
         path: quetoo
         fetch-depth: 0
 
+    - name: Check renderer boundary
+      working-directory: quetoo
+      run: ./scripts/check-renderer-boundary.sh
+
     - name: Build Quetoo
       working-directory: quetoo
       run: |
