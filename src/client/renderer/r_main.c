@@ -26,6 +26,7 @@ r_config_t r_config;
 r_uniforms_t r_uniforms;
 r_stats_t r_stats;
 
+cvar_t *r_backend_cvar;
 cvar_t *r_alpha_test;
 cvar_t *r_cull;
 cvar_t *r_depth_pass;
@@ -419,6 +420,8 @@ static void R_InitLocal(void) {
   r_swap_interval = Cvar_Add("r_swap_interval", "1", CVAR_ARCHIVE, "Controls vertical refresh synchronization. 0 disables, 1 enables, -1 enables adaptive VSync.");
   r_window_height = Cvar_Add("r_window_height", "1080", CVAR_ARCHIVE | CVAR_R_CONTEXT, "Controls the window height for windowed mode.");
   r_window_width = Cvar_Add("r_window_width", "1920", CVAR_ARCHIVE | CVAR_R_CONTEXT, "Controls the window width for windowed mode.");
+
+  r_backend_cvar = Cvar_Add("r_backend", "gl", CVAR_ARCHIVE | CVAR_R_CONTEXT, "The rendering backend: \"gl\" or \"vulkan\".");
 
   Cvar_ClearAll(CVAR_R_MASK);
 

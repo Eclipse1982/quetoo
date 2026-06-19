@@ -259,6 +259,8 @@ typedef struct {
  */
 extern r_uniforms_t r_uniforms;
 
+extern cvar_t *r_backend_cvar;
+
 // developer tools
 extern cvar_t *r_alpha_test;
 extern cvar_t *r_cull;

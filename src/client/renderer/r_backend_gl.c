@@ -23,6 +23,11 @@
 #include "r_backend.h"
 #include "r_backend_gl.h"
 
+#if BUILD_VULKAN
+#include "r_backend_vk.h"
+#include "r_vk_device.h"
+#endif
+
 static r_backend_t r_backend_gl = {
   .name = "gl",
   .Init = R_GL_Init,
@@ -58,10 +63,19 @@ r_backend_t *r_backend = &r_backend_gl;
 
 /**
  * @brief Selects the active rendering backend.
- * @details Only the OpenGL backend exists today; a cvar-driven selector will
- * be added alongside the second backend.
+ * @details Defaults to OpenGL. When the Vulkan backend is compiled in and the
+ * `r_backend` cvar requests it, the Vulkan backend is probed and selected if a
+ * usable device exists; otherwise OpenGL is used and a warning is logged.
  */
 void R_SelectBackend(void) {
-  // Only "gl" exists today; Vulkan is added in a later sub-project.
   r_backend = &r_backend_gl;
+#if BUILD_VULKAN
+  if (!g_strcmp0(r_backend_cvar->string, "vulkan")) {
+    if (R_Vk_Probe()) {
+      r_backend = &r_backend_vk;
+    } else {
+      Com_Warn("Vulkan requested but unavailable; using OpenGL\n");
+    }
+  }
+#endif
 }

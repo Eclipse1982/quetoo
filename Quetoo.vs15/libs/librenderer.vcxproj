@@ -22,6 +22,8 @@
     <ClCompile Include="..\..\src\client\renderer\r_animation.c" />
     <ClCompile Include="..\..\src\client\renderer\r_atlas.c" />
     <ClCompile Include="..\..\src\client\renderer\r_backend_gl.c" />
+    <ClCompile Include="..\..\src\client\renderer\r_backend_vk.c" />
+    <ClCompile Include="..\..\src\client\renderer\r_vk_device.c" />
     <ClCompile Include="..\..\src\client\renderer\r_bsp_draw.c" />
     <ClCompile Include="..\..\src\client\renderer\r_bsp_model.c" />
     <ClCompile Include="..\..\src\client\renderer\r_context.c" />
@@ -57,6 +59,8 @@
     <ClInclude Include="..\..\src\client\renderer\r_atlas.h" />
     <ClInclude Include="..\..\src\client\renderer\r_backend.h" />
     <ClInclude Include="..\..\src\client\renderer\r_backend_gl.h" />
+    <ClInclude Include="..\..\src\client\renderer\r_backend_vk.h" />
+    <ClInclude Include="..\..\src\client\renderer\r_vk_device.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_draw.h" />
     <ClInclude Include="..\..\src\client\renderer\r_bsp_model.h" />
     <ClInclude Include="..\..\src\client\renderer\r_context.h" />

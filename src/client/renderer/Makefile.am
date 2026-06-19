@@ -7,6 +7,8 @@ noinst_HEADERS = \
 	r_atlas.h \
 	r_backend.h \
 	r_backend_gl.h \
+	r_backend_vk.h \
+	r_vk_device.h \
 	r_bsp_draw.h \
 	r_bsp_model.h \
 	r_context.h \
@@ -75,6 +77,12 @@ librenderer_la_SOURCES = \
 	r_sky.c \
 	r_sprite.c
 
+if BUILD_VULKAN
+librenderer_la_SOURCES += \
+	r_backend_vk.c \
+	r_vk_device.c
+endif
+
 librenderer_la_CFLAGS = \
 	-I$(top_srcdir)/src \
 	-I$(top_srcdir)/src/client \
@@ -88,4 +96,5 @@ librenderer_la_LDFLAGS = \
 	
 librenderer_la_LIBADD = \
 	$(top_builddir)/src/common/libcommon.la \
-	@OPENGL_LIBS@
+	@OPENGL_LIBS@ \
+	@VULKAN_LIBS@

@@ -163,6 +163,28 @@ dnl Check for OpenAL
 dnl ----------------
 PKG_CHECK_MODULES([OPENAL], [openal >= 1.20])
 
+dnl ------------------------------------
+dnl Optionally check for Vulkan (default: auto)
+dnl ------------------------------------
+AC_ARG_ENABLE([vulkan],
+  [AS_HELP_STRING([--enable-vulkan], [build the Vulkan rendering backend (default: auto)])],
+  [enable_vulkan=$enableval], [enable_vulkan=auto])
+
+have_vulkan=no
+AS_IF([test "x$enable_vulkan" != "xno"], [
+  AC_CHECK_LIB([vulkan], [vkCreateInstance],
+    [AC_CHECK_HEADER([vulkan/vulkan.h], [have_vulkan=yes], [have_vulkan=no])],
+    [have_vulkan=no])
+])
+AS_IF([test "x$enable_vulkan" = "xyes" -a "x$have_vulkan" = "xno"],
+  [AC_MSG_ERROR([--enable-vulkan given but libvulkan/headers not found])])
+AS_IF([test "x$have_vulkan" = "xyes"], [
+  AC_DEFINE([BUILD_VULKAN], [1], [Define to 1 to build the Vulkan rendering backend.])
+  VULKAN_LIBS="-lvulkan"
+  AC_SUBST([VULKAN_LIBS])
+])
+AM_CONDITIONAL([BUILD_VULKAN], [test "x$have_vulkan" = "xyes"])
+
 dnl -------------------
 dnl Check for PhysicsFS
 dnl -------------------
