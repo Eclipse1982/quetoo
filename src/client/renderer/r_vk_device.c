@@ -43,15 +43,21 @@ static const char *r_vk_rtx_extensions[] = {
 };
 
 /**
- * @brief Creates a Vulkan instance into `*instance`, enabling the surface
- * extensions SDL3 requires for our window. Validation layers are enabled
- * opportunistically and never fatally. Returns the `VkResult`; the caller
- * decides whether a failure is fatal (init) or merely disqualifying (probe).
+ * @brief Creates a Vulkan instance into `*instance`. When `use_sdl_surface_extensions`
+ * is true the SDL3 surface extensions are requested (required for real rendering);
+ * when false a bare instance with no extensions is created (safe pre-window, used by
+ * the probe). Validation layers are enabled opportunistically and never fatally.
+ * Returns the `VkResult`; the caller decides whether a failure is fatal (init) or
+ * merely disqualifying (probe).
  */
-static VkResult R_Vk_CreateInstance(VkInstance *instance) {
+static VkResult R_Vk_CreateInstance(VkInstance *instance, _Bool use_sdl_surface_extensions) {
 
   uint32_t sdl_count = 0;
-  const char * const *sdl_extensions = SDL_Vulkan_GetInstanceExtensions(&sdl_count);
+  const char * const *sdl_extensions = NULL;
+
+  if (use_sdl_surface_extensions) {
+    sdl_extensions = SDL_Vulkan_GetInstanceExtensions(&sdl_count);
+  }
 
   const VkApplicationInfo application_info = {
     .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -296,7 +302,7 @@ static void R_Vk_CreateDevice(void) {
 _Bool R_Vk_Probe(void) {
 
   VkInstance instance = VK_NULL_HANDLE;
-  if (R_Vk_CreateInstance(&instance) != VK_SUCCESS) {
+  if (R_Vk_CreateInstance(&instance, false) != VK_SUCCESS) {
     return false;
   }
 
@@ -817,7 +823,7 @@ void R_Vk_Init(SDL_Window *window) {
 
   memset(&r_vk, 0, sizeof(r_vk));
 
-  if (R_Vk_CreateInstance(&r_vk.instance) != VK_SUCCESS) {
+  if (R_Vk_CreateInstance(&r_vk.instance, true) != VK_SUCCESS) {
     Com_Error(ERROR_FATAL, "vkCreateInstance failed\n");
   }
 
