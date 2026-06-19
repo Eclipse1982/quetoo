@@ -34,7 +34,7 @@
 #include "common/installer.h"
 #include <Objectively/RESTClient.h>
 
-#define CGAME_API_VERSION 32
+#define CGAME_API_VERSION 33
 
 /**
  * @brief The client game import struct imports engine functionailty to the client game.
@@ -876,6 +876,12 @@ typedef struct cg_import_s {
    * @brief Draws the player model view.
    */
   void (*DrawPlayerModelView)(r_view_t *view);
+
+  /**
+   * @brief Returns true if the active renderer backend supports ObjectivelyMVC UI.
+   * @return False when running under a non-GL backend (e.g. Vulkan); true otherwise.
+   */
+  _Bool (*BackendSupportsUI)(void);
 
   /**
    * @}

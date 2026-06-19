@@ -306,6 +306,7 @@ void Cl_InitCgame(void) {
   import.AddDecal = R_AddDecal;
 
   import.DrawPlayerModelView = R_DrawPlayerModelView;
+  import.BackendSupportsUI = R_BackendSupportsUI;
 
   import.BindFont = R_BindFont;
   import.Draw2DFill = R_Draw2DFill;

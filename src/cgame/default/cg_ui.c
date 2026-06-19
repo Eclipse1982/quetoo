@@ -30,9 +30,20 @@ static UpdateViewController *updateViewController;
 static Stylesheet *stylesheet;
 
 /**
+ * @brief True once Cg_InitUi has successfully initialized the ObjectivelyMVC UI.
+ * Remains false when running under a backend that does not support MVC UI (e.g. Vulkan).
+ */
+static _Bool cg_ui_initialized;
+
+/**
  * @brief Initializes the user interface.
+ * No-op when the active renderer backend does not support ObjectivelyMVC UI.
  */
 void Cg_InitUi(void) {
+
+  if (!cgi.BackendSupportsUI()) {
+    return;
+  }
 
   stylesheet = $$(Stylesheet, stylesheetWithResourceName, "ui/common/common.css");
   assert(stylesheet);
@@ -43,12 +54,19 @@ void Cg_InitUi(void) {
   assert(mainViewController);
 
   cgi.PushViewController((ViewController *) mainViewController);
+
+  cg_ui_initialized = true;
 }
 
 /**
  * @brief Shuts down the user interface.
+ * No-op when the UI was not initialized (non-GL backend).
  */
 void Cg_ShutdownUi(void) {
+
+  if (!cg_ui_initialized) {
+    return;
+  }
 
   cgi.PopAllViewControllers();
   cgi.PopViewController();
@@ -63,12 +81,18 @@ void Cg_ShutdownUi(void) {
 
   release(stylesheet);
   stylesheet = NULL;
+
+  cg_ui_initialized = false;
 }
 
 /**
  * @brief Pops to the main view controller.
  */
 void Cg_ClearUi(void) {
+
+  if (!cg_ui_initialized) {
+    return;
+  }
 
   if (mainViewController) {
     cgi.PopToViewController((ViewController *) mainViewController);
@@ -79,6 +103,11 @@ void Cg_ClearUi(void) {
  * @brief Updates the loading screen
  */
 void Cg_UpdateLoading(const cl_loading_t loading) {
+
+  if (!cg_ui_initialized) {
+    return;
+  }
+
   static LoadingViewController *loadingViewController;
 
   if (loading.percent == 0) {
@@ -99,6 +128,10 @@ void Cg_UpdateLoading(const cl_loading_t loading) {
  * Pushes UpdateViewController when updating, pops it on completion.
  */
 int32_t Cg_UpdateInstaller(const installer_status_t *in) {
+
+  if (!cg_ui_initialized) {
+    return 0;
+  }
 
   if (updateViewController == NULL) {
     updateViewController = $(alloc(UpdateViewController), init);
