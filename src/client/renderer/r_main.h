@@ -68,6 +68,15 @@ void R_DrawPlayerModelView(r_view_t *view);
 void R_EndFrame(void);
 void R_UpdateUniforms(const r_view_t *view);
 
+/**
+ * @brief Returns true when the active backend supports the ObjectivelyMVC UI
+ * subsystem. The GL backend does; the Vulkan backend does not (SP2b defers UI
+ * to SP2c). Use this to gate all Ui_Init / Ui_Draw / Ui_Shutdown / Ui_HandleEvent
+ * calls so the GL path is unaffected and the Vulkan path skips the GL-only
+ * MVC renderer.
+ */
+_Bool R_BackendSupportsUI(void);
+
 #if defined(__R_LOCAL_H__)
 
 /**
@@ -283,14 +292,5 @@ void R_GetError_(const char *function, const char *msg);
     R_GetError_(__func__, msg); \
   } \
 }
-
-/**
- * @brief Returns true when the active backend supports the ObjectivelyMVC UI
- * subsystem. The GL backend does; the Vulkan backend does not (SP2b defers UI
- * to SP2c). Use this to gate all Ui_Init / Ui_Draw / Ui_Shutdown / Ui_HandleEvent
- * calls so the GL path is unaffected and the Vulkan path skips the GL-only
- * MVC renderer.
- */
-_Bool R_BackendSupportsUI(void);
 
 #endif
