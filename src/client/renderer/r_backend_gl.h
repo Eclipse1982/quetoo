@@ -152,6 +152,7 @@ static inline r_gl_framebuffer_t *R_GL_Framebuffer(const r_framebuffer_t *fb) {
  * r_context.c; wired into the r_backend_t vtable in r_backend_gl.c.
  */
 
+void R_GL_CreateContext(void);
 void R_GL_Init(void);
 void R_GL_Shutdown(void);
 void R_GL_BeginFrame(void);

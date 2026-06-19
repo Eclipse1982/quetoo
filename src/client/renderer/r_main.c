@@ -500,6 +500,8 @@ void R_GL_Init(void) {
 
   R_InitContext();
 
+  R_GL_CreateContext();
+
   R_InitConfig();
 
   R_InitUniforms();

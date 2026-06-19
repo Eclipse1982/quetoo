@@ -86,7 +86,10 @@ void R_UpdateContext(void) {
 }
 
 /**
- * @brief Initialize the `SDL_Window` and OpenGL context, returning true on success, false on failure.
+ * @brief Initializes the SDL video subsystem and queries the primary display.
+ * @details Backend-neutral: performs only the setup that any backend (GL or
+ * Vulkan) needs before creating its window.  Window and context creation are
+ * backend-specific and happen immediately after this call.
  */
 void R_InitContext(void) {
 
@@ -105,13 +108,22 @@ void R_InitContext(void) {
   }
 
   r_context.display = SDL_GetPrimaryDisplay();
+}
+
+/**
+ * @brief Creates the SDL_WINDOW_OPENGL window and the OpenGL context.
+ * @details GL-backend owned.  Performs exactly the same SDL_GL_SetAttribute
+ * calls, window flags, context creation, swap-interval, and glad loading that
+ * previously lived in R_InitContext — byte-for-byte identical behaviour.
+ */
+void R_GL_CreateContext(void) {
 
   SDL_Rect bounds;
   SDL_GetDisplayUsableBounds(r_context.display, &bounds);
-  
+
   int32_t w = bounds.w;
   int32_t h = bounds.h;
-  
+
   SDL_WindowFlags window_flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
   switch (r_fullscreen->integer) {
