@@ -45,11 +45,19 @@ static void R_VK_Init(void) {
 
   Com_Print("Vulkan video initialization...\n");
 
+  // initialize the neutral SDL video subsystem (the GL backend does this via
+  // R_InitContext before creating its window). Without it, SDL_GetPrimaryDisplay
+  // and SDL_GetDisplayUsableBounds fail and leave garbage geometry, producing an
+  // off-screen, invisible window.
+  R_InitContext();
+
   // mirror R_GL_CreateContext window-size / flag logic on the primary display
   const SDL_DisplayID display = SDL_GetPrimaryDisplay();
 
   SDL_Rect bounds;
-  SDL_GetDisplayUsableBounds(display, &bounds);
+  if (!SDL_GetDisplayUsableBounds(display, &bounds)) {
+    Com_Error(ERROR_FATAL, "SDL_GetDisplayUsableBounds: %s\n", SDL_GetError());
+  }
 
   int32_t w = bounds.w;
   int32_t h = bounds.h;
