@@ -22,6 +22,7 @@
 #include <assert.h>
 
 #include "src/client/renderer/r_gl.h"
+#include "src/client/renderer/r_backend_gl.h"
 #include "QuetooRenderer.h"
 
 #include "ui_local.h"
@@ -142,7 +143,8 @@ static void drawTexture(const Renderer *self, GLuint texture, const SDL_Rect *re
 
   assert(rect);
 
-  const r_image_t image = { .texnum = texture };
+  const r_gl_image_t gl_image = { .texnum = texture };
+  const r_image_t image = { .backend = (void *) &gl_image };
 
   R_Draw2DImage(rect->x, rect->y, rect->w, rect->h, &image, drawColor);
 }
