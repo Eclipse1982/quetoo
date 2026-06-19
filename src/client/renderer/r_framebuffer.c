@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Allocates a 2D texture with the given format parameters for use as a framebuffer attachment.
@@ -33,7 +34,7 @@ static GLuint R_CreateFramebufferTexture(const r_framebuffer_t *f,
   glGenTextures(1, &texture);
   glBindTexture(GL_TEXTURE_2D, texture);
 
-  glTexImage2D(GL_TEXTURE_2D, 
+  glTexImage2D(GL_TEXTURE_2D,
          0,
          internal_format,
          f->width,
@@ -82,31 +83,34 @@ r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attac
   const float scale = Clampf(r_framebuffer_scale->value, 0.125f, 4.f);
 
   r_framebuffer_t framebuffer = {
-    .width = width * r_context.display_mode->pixel_density * scale,
-    .height = height * r_context.display_mode->pixel_density * scale,
+    .width = (int32_t) (width * r_context.display_mode->pixel_density * scale),
+    .height = (int32_t) (height * r_context.display_mode->pixel_density * scale),
     .attachments = attachments,
+    .backend = Mem_TagMalloc(sizeof(r_gl_framebuffer_t), MEM_TAG_RENDERER),
   };
 
-  glGenFramebuffers(1, &framebuffer.name);
-  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer.name);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(&framebuffer);
+
+  glGenFramebuffers(1, &glfb->name);
+  glBindFramebuffer(GL_FRAMEBUFFER, glfb->name);
 
   if (attachments & ATTACHMENT_COLOR) {
-    framebuffer.color_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_COLOR);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, framebuffer.color_attachment, 0);
+    glfb->color_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_COLOR);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glfb->color_attachment, 0);
   }
 
   if (attachments & ATTACHMENT_DEPTH) {
-    framebuffer.depth_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_DEPTH);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, framebuffer.depth_attachment, 0);
+    glfb->depth_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_DEPTH);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, glfb->depth_attachment, 0);
   }
 
   if (attachments & ATTACHMENT_DEPTH_COPY) {
-    framebuffer.depth_attachment_copy = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_DEPTH_COPY);
+    glfb->depth_attachment_copy = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_DEPTH_COPY);
   }
 
   if (attachments & ATTACHMENT_POST) {
-    framebuffer.post_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_POST);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, framebuffer.post_attachment, 0);
+    glfb->post_attachment = R_CreateFramebufferAttachment(&framebuffer, ATTACHMENT_POST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, glfb->post_attachment, 0);
   }
 
   const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -118,26 +122,26 @@ r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attac
 
   if (r_antialias->integer > 0) {
 
-    framebuffer.msaa.samples = r_antialias->integer;
+    glfb->msaa.samples = r_antialias->integer;
 
     GLint max_samples;
     glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
 
-    framebuffer.msaa.samples = Mini(framebuffer.msaa.samples, max_samples);
+    glfb->msaa.samples = Mini(glfb->msaa.samples, max_samples);
 
-    glGenFramebuffers(1, &framebuffer.msaa.fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer.msaa.fbo);
+    glGenFramebuffers(1, &glfb->msaa.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, glfb->msaa.fbo);
 
-    glGenRenderbuffers(1, &framebuffer.msaa.color_attachment);
-    glBindRenderbuffer(GL_RENDERBUFFER, framebuffer.msaa.color_attachment);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, framebuffer.msaa.samples, GL_R11F_G11F_B10F, framebuffer.width, framebuffer.height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, framebuffer.msaa.color_attachment);
+    glGenRenderbuffers(1, &glfb->msaa.color_attachment);
+    glBindRenderbuffer(GL_RENDERBUFFER, glfb->msaa.color_attachment);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, glfb->msaa.samples, GL_R11F_G11F_B10F, framebuffer.width, framebuffer.height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, glfb->msaa.color_attachment);
 
-    glGenTextures(1, &framebuffer.msaa.depth_attachment);
-    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, framebuffer.msaa.depth_attachment);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, framebuffer.msaa.samples, GL_DEPTH_COMPONENT32F, framebuffer.width, framebuffer.height, GL_TRUE);
+    glGenTextures(1, &glfb->msaa.depth_attachment);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, glfb->msaa.depth_attachment);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, glfb->msaa.samples, GL_DEPTH_COMPONENT32F, framebuffer.width, framebuffer.height, GL_TRUE);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, framebuffer.msaa.depth_attachment, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, glfb->msaa.depth_attachment, 0);
 
     const GLenum msaa_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     if (msaa_status != GL_FRAMEBUFFER_COMPLETE) {
@@ -158,13 +162,15 @@ r_framebuffer_t R_CreateFramebuffer(int32_t width, int32_t height, int32_t attac
  */
 void R_ClearFramebuffer(r_framebuffer_t *framebuffer) {
 
-  if (framebuffer->msaa.fbo) {
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->msaa.fbo);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
+  if (glfb->msaa.fbo) {
+    glBindFramebuffer(GL_FRAMEBUFFER, glfb->msaa.fbo);
     glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT0 });
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   }
 
-  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->name);
+  glBindFramebuffer(GL_FRAMEBUFFER, glfb->name);
 
   glDrawBuffers(4, (const GLenum []) {
     GL_COLOR_ATTACHMENT0,
@@ -191,7 +197,9 @@ void R_CopyFramebufferAttachment(const r_framebuffer_t *framebuffer, r_attachmen
   assert(framebuffer);
   assert(texture);
 
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->name);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, glfb->name);
 
   if (*texture == 0) {
     *texture = R_CreateFramebufferAttachment(framebuffer, attachment);
@@ -225,10 +233,13 @@ void R_CopyFramebufferAttachment(const r_framebuffer_t *framebuffer, r_attachmen
 void R_ResolveFramebuffer(const r_framebuffer_t *framebuffer) {
 
   assert(framebuffer);
-  assert(framebuffer->msaa.fbo);
 
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->msaa.fbo);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer->name);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
+  assert(glfb->msaa.fbo);
+
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, glfb->msaa.fbo);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, glfb->name);
 
   glBlitFramebuffer(
     0, 0, framebuffer->width, framebuffer->height,
@@ -253,7 +264,9 @@ void R_BlitFramebufferAttachment(const r_framebuffer_t *framebuffer,
   w = w ?: r_context.viewport.w;
   h = h ?: r_context.viewport.h;
 
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->name);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, glfb->name);
 
   switch (attachment) {
     case ATTACHMENT_COLOR:
@@ -304,13 +317,15 @@ void R_ReadFramebufferAttachment(const r_framebuffer_t *framebuffer, r_attachmen
     *surface = SDL_CreateSurface(framebuffer->width, framebuffer->height, SDL_PIXELFORMAT_RGB24);
   }
 
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
   GLuint in = 0;
   switch (attachment) {
     case ATTACHMENT_COLOR:
-      in = framebuffer->color_attachment;
+      in = glfb->color_attachment;
       break;
     case ATTACHMENT_POST:
-      in = framebuffer->post_attachment;
+      in = glfb->post_attachment;
       break;
     default:
       break;
@@ -331,32 +346,38 @@ void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
 
   assert(framebuffer);
 
-  if (framebuffer->msaa.fbo) {
-    glDeleteFramebuffers(1, &framebuffer->msaa.fbo);
-    glDeleteRenderbuffers(1, &framebuffer->msaa.color_attachment);
-    glDeleteTextures(1, &framebuffer->msaa.depth_attachment);
-  }
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
 
-  if (framebuffer->name) {
-    glDeleteFramebuffers(1, &framebuffer->name);
-
-    if (framebuffer->color_attachment) {
-      glDeleteTextures(1, &framebuffer->color_attachment);
+  if (glfb) {
+    if (glfb->msaa.fbo) {
+      glDeleteFramebuffers(1, &glfb->msaa.fbo);
+      glDeleteRenderbuffers(1, &glfb->msaa.color_attachment);
+      glDeleteTextures(1, &glfb->msaa.depth_attachment);
     }
 
-    if (framebuffer->depth_attachment) {
-      glDeleteTextures(1, &framebuffer->depth_attachment);
+    if (glfb->name) {
+      glDeleteFramebuffers(1, &glfb->name);
+
+      if (glfb->color_attachment) {
+        glDeleteTextures(1, &glfb->color_attachment);
+      }
+
+      if (glfb->depth_attachment) {
+        glDeleteTextures(1, &glfb->depth_attachment);
+      }
+
+      if (glfb->depth_attachment_copy) {
+        glDeleteTextures(1, &glfb->depth_attachment_copy);
+      }
+
+      if (glfb->post_attachment) {
+        glDeleteTextures(1, &glfb->post_attachment);
+      }
+
+      R_GetError(NULL);
     }
 
-    if (framebuffer->depth_attachment_copy) {
-      glDeleteTextures(1, &framebuffer->depth_attachment_copy);
-    }
-
-    if (framebuffer->post_attachment) {
-      glDeleteTextures(1, &framebuffer->post_attachment);
-    }
-
-    R_GetError(NULL);
+    Mem_Free(framebuffer->backend);
   }
 
   memset(framebuffer, 0, sizeof(*framebuffer));
@@ -367,7 +388,10 @@ void R_DestroyFramebuffer(r_framebuffer_t *framebuffer) {
  * Cgame uses this to test for a valid framebuffer without touching GL fields.
  */
 bool R_FramebufferIsValid(const r_framebuffer_t *framebuffer) {
-  return framebuffer && framebuffer->name != 0;
+  if (!framebuffer || !framebuffer->backend) {
+    return false;
+  }
+  return R_GL_Framebuffer(framebuffer)->name != 0;
 }
 
 /**
@@ -375,7 +399,7 @@ bool R_FramebufferIsValid(const r_framebuffer_t *framebuffer) {
  * Provides cgame access to dimensions without exposing GLint.
  */
 int32_t R_FramebufferWidth(const r_framebuffer_t *framebuffer) {
-  return framebuffer ? (int32_t) framebuffer->width : 0;
+  return framebuffer ? framebuffer->width : 0;
 }
 
 /**
@@ -383,5 +407,5 @@ int32_t R_FramebufferWidth(const r_framebuffer_t *framebuffer) {
  * Provides cgame access to dimensions without exposing GLint.
  */
 int32_t R_FramebufferHeight(const r_framebuffer_t *framebuffer) {
-  return framebuffer ? (int32_t) framebuffer->height : 0;
+  return framebuffer ? framebuffer->height : 0;
 }

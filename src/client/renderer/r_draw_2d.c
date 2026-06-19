@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief The font type.
@@ -467,9 +468,11 @@ void R_Draw2DFramebuffer(int32_t x, int32_t y, int32_t w, int32_t h, const r_fra
     return;
   }
 
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
   r_draw_2d_arrays_t draw = {
     .mode = GL_TRIANGLES,
-    .texture = framebuffer->color_attachment,
+    .texture = glfb->color_attachment,
     .first_vertex = r_draw_2d.active->num_vertexes,
     .num_vertexes = 6
   };

@@ -24,6 +24,73 @@
 #include "r_types.h"
 
 /**
+ * @brief GL-private framebuffer fields, allocated per r_framebuffer_t.
+ *
+ * The parent r_framebuffer_t carries only backend-neutral fields (width,
+ * height, attachments) and a void *backend pointing at this record.
+ */
+typedef struct {
+
+  /**
+   * @brief The OpenGL framebuffer object name.
+   */
+  GLuint name;
+
+  /**
+   * @brief The color attachment texture name.
+   */
+  GLuint color_attachment;
+
+  /**
+   * @brief The depth attachment texture name.
+   */
+  GLuint depth_attachment;
+
+  /**
+   * @brief The depth attachment copy texture name.
+   */
+  GLuint depth_attachment_copy;
+
+  /**
+   * @brief The post-processing composite attachment texture name.
+   */
+  GLuint post_attachment;
+
+  /**
+   * @brief MSAA state (all zero when MSAA is disabled).
+   */
+  struct {
+    /**
+     * @brief The MSAA renderbuffer FBO.
+     */
+    GLuint fbo;
+
+    /**
+     * @brief The MSAA color attachment (GL_R11F_G11F_B10F renderbuffer, multisampled).
+     */
+    GLuint color_attachment;
+
+    /**
+     * @brief The MSAA depth attachment (GL_TEXTURE_2D_MULTISAMPLE, GL_DEPTH_COMPONENT32F).
+     */
+    GLuint depth_attachment;
+
+    /**
+     * @brief The actual sample count after clamping to GL_MAX_SAMPLES.
+     */
+    int32_t samples;
+  } msaa;
+
+} r_gl_framebuffer_t;
+
+/**
+ * @brief Returns the GL-private framebuffer record for the given framebuffer.
+ */
+static inline r_gl_framebuffer_t *R_GL_Framebuffer(const r_framebuffer_t *fb) {
+  return (r_gl_framebuffer_t *) fb->backend;
+}
+
+/**
  * @brief OpenGL backend entry points. Defined across r_main.c, r_post.c, and
  * r_context.c; wired into the r_backend_t vtable in r_backend_gl.c.
  */

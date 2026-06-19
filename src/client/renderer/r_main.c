@@ -240,7 +240,8 @@ void R_GL_DrawViewDepth(r_view_t *view) {
 
   R_ClearFramebuffer(view->framebuffer);
 
-  const GLuint render_fbo = view->framebuffer->msaa.fbo ?: view->framebuffer->name;
+  r_gl_framebuffer_t *depth_glfb = R_GL_Framebuffer(view->framebuffer);
+  const GLuint render_fbo = depth_glfb->msaa.fbo ?: depth_glfb->name;
 
   glBindFramebuffer(GL_FRAMEBUFFER, render_fbo);
 
@@ -274,7 +275,8 @@ void R_GL_DrawMainView(r_view_t *view) {
 
   R_DrawShadows(view);
 
-  const GLuint render_fbo = view->framebuffer->msaa.fbo ?: view->framebuffer->name;
+  r_gl_framebuffer_t *main_glfb = R_GL_Framebuffer(view->framebuffer);
+  const GLuint render_fbo = main_glfb->msaa.fbo ?: main_glfb->name;
 
   glBindFramebuffer(GL_FRAMEBUFFER, render_fbo);
   glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT0 });
@@ -289,7 +291,7 @@ void R_GL_DrawMainView(r_view_t *view) {
 
   Thread_Wait(sprites);
 
-  if (view->framebuffer->msaa.fbo) {
+  if (main_glfb->msaa.fbo) {
     R_ResolveFramebufferDepth(view->framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, render_fbo);
     glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT0 });
@@ -303,7 +305,7 @@ void R_GL_DrawMainView(r_view_t *view) {
 
   R_Draw3D();
 
-  if (view->framebuffer->msaa.fbo) {
+  if (main_glfb->msaa.fbo) {
     R_ResolveFramebuffer(view->framebuffer);
   }
 
@@ -330,7 +332,9 @@ void R_DrawPlayerModelView(r_view_t *view) {
 
   R_UpdateEntities(view);
 
-  glBindFramebuffer(GL_FRAMEBUFFER, view->framebuffer->name);
+  r_gl_framebuffer_t *player_glfb = R_GL_Framebuffer(view->framebuffer);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, player_glfb->name);
   glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT0 });
 
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

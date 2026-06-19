@@ -20,6 +20,7 @@
  */
 
 #include "r_local.h"
+#include "r_backend_gl.h"
 
 /**
  * @brief Sprite vertex buffer state holding vertices and GPU buffer objects.
@@ -417,10 +418,12 @@ void R_DrawSprites(const r_view_t *view) {
 
   glBindVertexArray(r_sprites.vertex_array);
 
-  R_CopyFramebufferAttachment(view->framebuffer, ATTACHMENT_DEPTH, &view->framebuffer->depth_attachment_copy);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(view->framebuffer);
+
+  R_CopyFramebufferAttachment(view->framebuffer, ATTACHMENT_DEPTH, &glfb->depth_attachment_copy);
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_DEPTH_ATTACHMENT_COPY);
-  glBindTexture(GL_TEXTURE_2D, view->framebuffer->depth_attachment_copy);
+  glBindTexture(GL_TEXTURE_2D, glfb->depth_attachment_copy);
 
   int32_t i = 0;
   while (i < view->num_sprite_instances) {

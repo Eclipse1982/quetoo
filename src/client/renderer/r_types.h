@@ -1961,13 +1961,12 @@ typedef enum {
 
 /**
  * @brief The framebuffer type.
+ *
+ * Carries only backend-neutral fields. GL-private fields (FBO names,
+ * attachment texture handles, MSAA state) live in r_gl_framebuffer_t,
+ * allocated by the GL backend and pointed to by @c backend.
  */
 typedef struct r_framebuffer_s {
-
-  /**
-   * @brief The framebuffer name.
-   */
-  GLuint name;
 
   /**
    * @brief The attachments enabled for this framebuffer.
@@ -1975,69 +1974,22 @@ typedef struct r_framebuffer_s {
   int32_t attachments;
 
   /**
-   * @brief The color attachment texture name.
+   * @brief The framebuffer width in device pixels.
    */
-  GLuint color_attachment;
+  int32_t width;
 
   /**
-   * @brief The depth attachment texture name.
+   * @brief The framebuffer height in device pixels.
    */
-  GLuint depth_attachment;
+  int32_t height;
 
   /**
-   * @brief The depth attachment copy texture name.
+   * @brief Opaque pointer to the backend-private framebuffer record.
+   *
+   * For the GL backend this points at an r_gl_framebuffer_t allocated in
+   * R_CreateFramebuffer and freed in R_DestroyFramebuffer.
    */
-  GLuint depth_attachment_copy;
-
-  /**
-   * @brief The post-processing composite attachment texture name.
-   */
-  GLuint post_attachment;
-
-  /**
-   * @brief MSAA state (all zero when MSAA is disabled).
-   */
-  struct {
-    /**
-     * @brief The MSAA renderbuffer FBO.
-     *
-     * When non-zero, all 3D rendering targets this FBO. After rendering,
-     * the MSAA color is resolved to @c color_attachment via R_ResolveFramebuffer,
-     * and MSAA depth is resolved to @c depth_attachment via R_ResolveFramebufferDepth.
-     */
-    GLuint fbo;
-
-    /**
-     * @brief The MSAA color attachment (GL_R11F_G11F_B10F renderbuffer, multisampled).
-     *
-     * A renderbuffer rather than a texture since it is resolved to @c color_attachment
-     * via glBlitFramebuffer rather than shader sampling.
-     */
-    GLuint color_attachment;
-
-    /**
-     * @brief The MSAA depth attachment (GL_TEXTURE_2D_MULTISAMPLE, GL_DEPTH_COMPONENT32F).
-     *
-     * A texture rather than a renderbuffer so that it can be shader-sampled during
-     * the depth resolve pass.
-     */
-    GLuint depth_attachment;
-
-    /**
-     * @brief The actual sample count after clamping to GL_MAX_SAMPLES.
-     */
-    int32_t samples;
-  } msaa;
-
-  /**
-   * @brief The framebuffer width.
-   */
-  GLint width;
-
-  /**
-   * @brief The framebuffer height.
-   */
-  GLint height;
+  void *backend;
 
 } r_framebuffer_t;
 

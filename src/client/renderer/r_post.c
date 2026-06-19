@@ -173,10 +173,13 @@ static void R_DestroyBloomFramebuffers(void) {
 void R_ResolveFramebufferDepth(const r_framebuffer_t *framebuffer) {
 
   assert(framebuffer);
-  assert(framebuffer->msaa.fbo);
-  assert(framebuffer->msaa.depth_attachment);
 
-  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->name);
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(framebuffer);
+
+  assert(glfb->msaa.fbo);
+  assert(glfb->msaa.depth_attachment);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, glfb->name);
   glDrawBuffers(1, (const GLenum []) { GL_NONE });
   glViewport(0, 0, framebuffer->width, framebuffer->height);
 
@@ -189,7 +192,7 @@ void R_ResolveFramebufferDepth(const r_framebuffer_t *framebuffer) {
   glEnable(GL_DEPTH_TEST);
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_DEPTH_ATTACHMENT);
-  glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, framebuffer->msaa.depth_attachment);
+  glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, glfb->msaa.depth_attachment);
 
   glDrawArrays(GL_TRIANGLES, 0, 6);
 
@@ -234,7 +237,10 @@ void R_ResolveFramebufferDepth(const r_framebuffer_t *framebuffer) {
 void R_GL_DrawPost(const r_view_t *view) {
 
   assert(view->framebuffer);
-  assert(view->framebuffer->post_attachment);
+
+  r_gl_framebuffer_t *glfb = R_GL_Framebuffer(view->framebuffer);
+
+  assert(glfb->post_attachment);
 
   if (view->framebuffer->width != r_bloom_width * 2 ||
       view->framebuffer->height != r_bloom_height * 2) {
@@ -253,7 +259,7 @@ void R_GL_DrawPost(const r_view_t *view) {
     glViewport(0, 0, r_bloom_width, r_bloom_height);
 
     glActiveTexture(GL_TEXTURE0 + TEXTURE_COLOR_ATTACHMENT);
-    glBindTexture(GL_TEXTURE_2D, view->framebuffer->color_attachment);
+    glBindTexture(GL_TEXTURE_2D, glfb->color_attachment);
 
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
@@ -277,12 +283,12 @@ void R_GL_DrawPost(const r_view_t *view) {
   glUniform1i(r_post_program.post_stage, R_POST_TONEMAP);
   glUniform1f(r_post_program.bloom, r_bloom->value);
 
-  glBindFramebuffer(GL_FRAMEBUFFER, view->framebuffer->name);
+  glBindFramebuffer(GL_FRAMEBUFFER, glfb->name);
   glDrawBuffers(1, (const GLenum []) { GL_COLOR_ATTACHMENT1 });
   glViewport(0, 0, view->framebuffer->width, view->framebuffer->height);
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_COLOR_ATTACHMENT);
-  glBindTexture(GL_TEXTURE_2D, view->framebuffer->color_attachment);
+  glBindTexture(GL_TEXTURE_2D, glfb->color_attachment);
 
   glActiveTexture(GL_TEXTURE0 + TEXTURE_BLOOM_ATTACHMENT);
   glBindTexture(GL_TEXTURE_2D, r_bloom->value > 0.f ? r_bloom_framebuffers[0].color_attachment : 0);
