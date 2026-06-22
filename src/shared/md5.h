@@ -21,16 +21,17 @@
 
 #pragma once
 
-#include "g_types.h"
+#include "shared.h"
 
-#if defined(__GAME_LOCAL_H__)
+/**
+ * @brief The md5 context type.
+ */
+typedef struct {
+  uint64_t size;        // Size of input in bytes
+  uint32_t buffer[4];   // Current accumulation of hash
+  uint8_t input[64];    // Input buffer for remaining bytes
+} md5_ctx;
 
-extern GList *g_map_list;
-
-const g_map_list_map_t *G_MapList_Find(GList *list, const char *name);
-const g_map_list_map_t *G_MapList_Next(void);
-
-void G_MapList_Init(void);
-void G_MapList_Shutdown(void);
-
-#endif /* __GAME_LOCAL_H__ */
+void md5_init(md5_ctx *ctx);
+void md5_update(md5_ctx *ctx, const void *data, size_t size);
+void md5_finalize(md5_ctx *ctx, uint8_t result[16]);

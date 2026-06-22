@@ -25,6 +25,7 @@
 #include "color.h"
 #include "matrix.h"
 #include "parse.h"
+#include "qstring.h"
 #include "swap.h"
 #include "vector.h"
 
@@ -33,7 +34,7 @@
  * all connected clients. Each ConfigString can be at most `MAX_STRING_CHARS` in
  * length. The game module is free to populate `CS_GAME - MAX_CONFIG_STRINGS`.
  */
-#define CS_NAME     0 // the server name
+#define CS_MESSAGE  0 // map message
 #define CS_PK3      1 // pk3 name
 #define CS_MANIFEST 2 // map manifest
 #define CS_BSP      3 // bsp name
@@ -147,16 +148,6 @@ typedef enum {
   SOLID_BSP, // inline models interact just like the static world
   SOLID_EDITOR, // entity is a placeholder for the in-game editor
 } solid_t;
-
-/**
- * @brief Sound attenuation levels.
- */
-typedef enum {
-  SOUND_ATTEN_NONE,
-  SOUND_ATTEN_LINEAR,
-  SOUND_ATTEN_SQUARE,
-  SOUND_ATTEN_CUBIC,
-} sound_atten_t;
 
 /**
  * @brief Entity states are transmitted by the server to the client using delta
@@ -288,6 +279,25 @@ typedef enum {
 #define PMF_GAME (1 << 0)
 
 /**
+ * @brief Server-tunable player-movement parameters, networked per-player
+ * inside `pm_state_t` so that client-side prediction matches the server.
+ * Each field defaults to the `PM_*` constant it replaces (see bg_pmove.h).
+ */
+typedef struct {
+  int16_t gravity;     // world gravity; default from g_gravity / map (int16)
+  float gravity_water; // PM_GRAVITY_WATER
+
+  float accel_ground, accel_ground_slick, accel_air, accel_water,
+        accel_spectator, accel_ladder;
+
+  float friction_ground, friction_ground_slick, friction_air, friction_water,
+        friction_spectator, friction_ladder;
+
+  float speed_ground, speed_air, speed_water, speed_ladder, speed_spectator,
+        speed_stop, speed_jump, speed_ducked, speed_duck_stand, speed_water_jump;
+} pm_params_t;
+
+/**
  * @brief The player movement state contains quantized snapshots of player
  * position, orientation, velocity and world interaction state. This should
  * be modified only through invoking `Pm_Move`.
@@ -298,7 +308,7 @@ typedef struct {
   vec3_t velocity;
   uint16_t flags; // game-specific state flags
   uint16_t time; // duration for temporal state flags
-  int16_t gravity;
+  pm_params_t params; // server-tunable movement parameters (incl. gravity)
   vec3_t view_offset; // add to origin to resolve eyes
   float step_offset; // add to final origin to resolve step interpolation
   vec3_t view_angles; // base view angles
@@ -403,7 +413,8 @@ typedef struct {
  * @param argi The index of the argument being autocompleted.
  * @param matches The list of matches you need to write to.
  */
-typedef void (*AutocompleteFunc)(const uint32_t argi, GList **matches);
+typedef struct List List;
+typedef void (*AutocompleteFunc)(const uint32_t argi, List *matches);
 
 /**
  * @brief Console variables hold mutable scalars and strings.
@@ -496,49 +507,19 @@ typedef enum {
 bool GlobMatch(const char *pattern, const char *text, const glob_flags_t flags);
 const char *Basename(const char *path);
 void Dirname(const char *in, char *out);
-void StripNewline(const char *in, char *out);
 void StripExtension(const char *in, char *out);
 
 /**
- * @brief Escape sequences for color encoded strings.
+ * @brief Emoji escape sequence character.
  */
-#define ESC_COLOR          '^'
-#define ESC_COLOR_BLACK     0
-#define ESC_COLOR_RED       1
-#define ESC_COLOR_GREEN     2
-#define ESC_COLOR_YELLOW    3
-#define ESC_COLOR_BLUE      4
-#define ESC_COLOR_MAGENTA   5
-#define ESC_COLOR_CYAN      6
-#define ESC_COLOR_WHITE     7
-#define ESC_COLOR_ORANGE    8
-#define ESC_COLOR_GREY      9
-
-#define MAX_ESC_COLORS      10
-
-#define ESC_COLOR_DEFAULT   ESC_COLOR_WHITE
-#define ESC_COLOR_ALT       ESC_COLOR_GREEN
-
-#define ESC_COLOR_INFO      ESC_COLOR_ALT
-#define ESC_COLOR_CHAT      ESC_COLOR_ALT
-#define ESC_COLOR_TEAM_CHAT ESC_COLOR_YELLOW
-
 #define ESC_EMOJI           ':'
 
-bool StrIsColor(const char *s);
 bool StrIsEmoji(const char *s);
 color_t ColorEsc(int32_t esc);
 const char *EmojiEsc(const char *in, char *out, size_t out_size);
-size_t StrStripLen(const char *s);
-int32_t StrStripCmp(const char *s1, const char *s2);
-int32_t StrColor(const char *s);
-int32_t StrrColor(const char *s);
-void StrStrip(const char *in, char *out);
 
 char *va(const char *format, ...) __attribute__((format(printf, 1, 2)));
 char *vtos(const vec3_t v);
-
-void StrLower(const char *in, char *out);
 
 /**
  * @brief A convenience macro for printing `g_entity_t` pointers in debug messages.
@@ -558,9 +539,6 @@ char *InfoString_Get(const char *s, const char *key);
 bool InfoString_Delete(char *s, const char *key);
 bool InfoString_Set(char *s, const char *key, const char *value);
 bool InfoString_Validate(const char *s);
-
-gboolean g_stri_equal(gconstpointer v1, gconstpointer v2);
-guint g_stri_hash(gconstpointer v);
 
 /**
  * @brief The type of an AI node.

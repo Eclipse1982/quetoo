@@ -34,6 +34,9 @@ sv_client_t *sv_client; // current client
 cvar_t *sv_demo_list;
 cvar_t *sv_enforce_time;
 cvar_t *sv_hostname;
+cvar_t *sv_map;
+cvar_t *sv_map_list;
+cvar_t *sv_map_list_shuffle;
 cvar_t *sv_max_clients;
 cvar_t *sv_max_entities;
 cvar_t *sv_min_clients;
@@ -69,7 +72,9 @@ void Sv_DropClient(sv_client_t *client) {
   Mem_ClearBuffer(&client->datagram.buffer);
 
   if (client->datagram.messages) {
-    g_list_free_full(client->datagram.messages, g_free);
+    $(client->datagram.messages, removeAll);
+    release(client->datagram.messages);
+    client->datagram.messages = NULL;
   }
 
   g_client_t *gclient = client->gclient;
@@ -85,8 +90,8 @@ void Sv_DropClient(sv_client_t *client) {
 const char *Sv_StatusString(void) {
   static char status[MAX_MSG_SIZE - 16];
 
-  g_snprintf(status, sizeof(status), "%s\n", Cvar_ServerInfo());
-  size_t status_len = strlen(status);
+  q_snprintf(status, sizeof(status), "%s\n", Cvar_ServerInfo());
+  size_t status_len = q_strlen(status);
 
   for (int32_t i = 0; i < sv_max_clients->integer; i++) {
 
@@ -96,9 +101,20 @@ const char *Sv_StatusString(void) {
       char player[MAX_TOKEN_CHARS];
 
       char name[sizeof(cl->name)];
-      StrStrip(cl->name, name);
-      g_snprintf(player, sizeof(player), "%d %u \"%s\"\n", i, cl->ping, name);
-      const size_t player_len = strlen(player);
+      q_strcolorstrip(cl->name, name);
+
+      const int16_t score = cl->state == SV_CLIENT_ACTIVE ? cl->gclient->score : 0;
+      const bool is_bot = cl->gclient->ai != NULL;
+
+      if (is_bot) {
+        q_snprintf(player, sizeof(player), "\\score\\%d\\ping\\%u\\name\\%s\\ai\\1\n",
+                   score, cl->ping, name);
+      } else {
+        q_snprintf(player, sizeof(player), "\\score\\%d\\ping\\%u\\name\\%s\n",
+                   score, cl->ping, name);
+      }
+
+      const size_t player_len = q_strlen(player);
 
       if (status_len + player_len + 1 >= sizeof(status)) {
         break;
@@ -116,7 +132,7 @@ const char *Sv_StatusString(void) {
  * @brief Responds with all the info that qplug or qspy can see.
  */
 static void Sv_Status_f(void) {
-  Netchan_OutOfBandPrint(NS_UDP_SERVER, &net_from, "print\n%s", Sv_StatusString());
+  Netchan_OutOfBandPrint(NS_UDP_SERVER, &net_from, "status\n%s", Sv_StatusString());
 }
 
 /**
@@ -124,37 +140,6 @@ static void Sv_Status_f(void) {
  */
 static void Sv_Ack_f(void) {
   Com_Print("Ping acknowledge from %s\n", Net_NetaddrToString(&net_from));
-}
-
-/**
- * @brief Responds with brief info for broadcast scans.
- */
-static void Sv_Info_f(void) {
-  char string[MAX_MSG_SIZE];
-
-  if (sv.demo_file) {
-    Com_Debug(DEBUG_SERVER, "Demo server ignoring server info request\n");
-    return;
-  }
-
-  const int32_t p = atoi(Cmd_Argv(1));
-  if (p != PROTOCOL_MAJOR) {
-    g_snprintf(string, sizeof(string), "%s: Wrong protocol: %d != %d", sv_hostname->string, p,
-               PROTOCOL_MAJOR);
-  } else {
-    int32_t i, count = 0;
-
-    for (i = 0; i < sv_max_clients->integer; i++) {
-      if (svs.clients[i].state >= SV_CLIENT_CONNECTED) {
-        count++;
-      }
-    }
-
-    g_snprintf(string, sizeof(string), "%s\\%s\\%s\\%d\\%d", sv_hostname->string,
-               sv.name, svs.game->GameName(), count, sv_max_clients->integer);
-  }
-
-  Netchan_OutOfBandPrint(NS_UDP_SERVER, &net_from, "info\n%s", string);
 }
 
 /**
@@ -224,7 +209,7 @@ static void Sv_Connect_f(void) {
 
   // copy user_info, leave room for ip stuffing
   char user_info[MAX_INFO_STRING_STRING];
-  g_strlcpy(user_info, Cmd_Argv(4), sizeof(user_info) - 25);
+  q_strlcpy(user_info, Cmd_Argv(4), sizeof(user_info) - 25);
 
   if (*user_info == '\0') { // catch empty user_info
     Com_Print("Empty user_info from %s\n", Net_NetaddrToString(addr));
@@ -232,13 +217,13 @@ static void Sv_Connect_f(void) {
     return;
   }
 
-  if (strchr(user_info, '\xFF')) { // catch end of message in string exploit
+  if (q_strchr(user_info, '\xFF')) { // catch end of message in string exploit
     Com_Print("Illegal user_info contained xFF from %s\n", Net_NetaddrToString(addr));
     Netchan_OutOfBandPrint(NS_UDP_SERVER, addr, "print\nConnection refused\n");
     return;
   }
 
-  if (strlen(InfoString_Get(user_info, "ip"))) { // catch spoofed ips
+  if (q_strlen(InfoString_Get(user_info, "ip"))) { // catch spoofed ips
     Com_Print("Illegal user_info contained ip from %s\n", Net_NetaddrToString(addr));
     Netchan_OutOfBandPrint(NS_UDP_SERVER, addr, "print\nConnection refused\n");
     return;
@@ -326,7 +311,7 @@ static void Sv_Connect_f(void) {
   if (!(svs.game->ClientConnect(client->gclient, user_info))) {
     const char *rejmsg = InfoString_Get(user_info, "rejmsg");
 
-    if (strlen(rejmsg)) {
+    if (q_strlen(rejmsg)) {
       Netchan_OutOfBandPrint(NS_UDP_SERVER, addr, "print\n%s\nConnection refused\n", rejmsg);
     } else {
       Netchan_OutOfBandPrint(NS_UDP_SERVER, addr, "print\nConnection refused\n");
@@ -337,7 +322,7 @@ static void Sv_Connect_f(void) {
   }
 
   // parse some info from the info strings
-  g_strlcpy(client->user_info, user_info, sizeof(client->user_info));
+  q_strlcpy(client->user_info, user_info, sizeof(client->user_info));
   Sv_UserInfoChanged(client);
 
   // send the connect packet to the client
@@ -365,7 +350,7 @@ static bool Sv_RconAuthenticate(void) {
   }
 
   // and of course the passwords must match
-  if (g_strcmp0(Cmd_Argv(1), rcon_password->string)) {
+  if (q_strcmp(Cmd_Argv(1), rcon_password->string)) {
     return false;
   }
 
@@ -379,7 +364,7 @@ static char sv_rcon_buffer[MAX_PRINT_MSG];
  */
 static void Sv_Rcon_Print(const console_string_t *str) {
 
-  g_strlcat(sv_rcon_buffer, str->chars, sizeof(sv_rcon_buffer));
+  q_strlcat(sv_rcon_buffer, str->chars, sizeof(sv_rcon_buffer));
 }
 
 /**
@@ -411,8 +396,8 @@ static void Sv_Rcon_f(void) {
     cmd[0] = '\0';
 
     for (int32_t i = 2; i < Cmd_Argc(); i++) {
-      g_strlcat(cmd, Cmd_Argv(i), sizeof(cmd));
-      g_strlcat(cmd, " ", sizeof(cmd));
+      q_strlcat(cmd, Cmd_Argv(i), sizeof(cmd));
+      q_strlcat(cmd, " ", sizeof(cmd));
     }
 
     Cmd_ExecuteString(cmd);
@@ -444,19 +429,17 @@ static void Sv_ConnectionlessPacket(void) {
 
   Com_Debug(DEBUG_SERVER, "Packet from %s: %s\n", a, c);
 
-  if (!g_strcmp0(c, "ping")) {
+  if (!q_strcmp(c, "ping")) {
     Sv_Ping_f();
-  } else if (!g_strcmp0(c, "ack")) {
+  } else if (!q_strcmp(c, "ack")) {
     Sv_Ack_f();
-  } else if (!g_strcmp0(c, "status")) {
+  } else if (!q_strcmp(c, "status")) {
     Sv_Status_f();
-  } else if (!g_strcmp0(c, "info")) {
-    Sv_Info_f();
-  } else if (!g_strcmp0(c, "get_challenge")) {
+  } else if (!q_strcmp(c, "get_challenge")) {
     Sv_GetChallenge_f();
-  } else if (!g_strcmp0(c, "connect")) {
+  } else if (!q_strcmp(c, "connect")) {
     Sv_Connect_f();
-  } else if (!g_strcmp0(c, "rcon")) {
+  } else if (!q_strcmp(c, "rcon")) {
     Sv_Rcon_f();
   } else {
     Com_Print("Bad connectionless packet from %s:\n%s\n", a, s);
@@ -465,6 +448,11 @@ static void Sv_ConnectionlessPacket(void) {
 
 /**
  * @brief Updates the "ping" times for all spawned clients.
+ * @details Now that @ref Sv_WaitForPackets timestamps acks at their true receive time,
+ * each recorded round-trip is an accurate, millisecond-resolution sample. We report the
+ * most recently measured round-trip so the displayed ping tracks live latency without
+ * any smoothing lag; the frame-quantized inflation the old socket servicing introduced
+ * is gone.
  */
 static void Sv_UpdatePings(void) {
 
@@ -476,18 +464,10 @@ static void Sv_UpdatePings(void) {
       continue;
     }
 
-    int32_t total = 0, count = 0;
-    for (int32_t j = 0; j < SV_CLIENT_LATENCY_COUNT; j++) {
-      if (cl->frame_latency[j] > 0) {
-        total += cl->frame_latency[j];
-        count++;
-      }
-    }
-
-    if (!count) {
-      cl->ping = 0;
+    if (cl->last_frame > -1) {
+      cl->ping = cl->frame_latency[cl->last_frame & (SV_CLIENT_LATENCY_COUNT - 1)];
     } else {
-      cl->ping = total / (float) count;
+      cl->ping = 0;
     }
 
     cl->gclient->ping = cl->ping;
@@ -663,7 +643,7 @@ static void Sv_SyncGameClients(void) {
 
     if (client->state == SV_CLIENT_FREE) {
       if (cl->in_use && cl->ai) { // ai client has just connected
-        g_strlcpy(client->user_info, cl->user_info, sizeof(client->user_info));
+        q_strlcpy(client->user_info, cl->user_info, sizeof(client->user_info));
         Sv_UserInfoChanged(client);
         client->last_message = UINT32_MAX; // ai clients never time out
         client->state = SV_CLIENT_ACTIVE;
@@ -710,13 +690,13 @@ void Sv_KickClient(sv_client_t *cl, const char *msg) {
   if (*cl->name == '\0') { // force a name to kick
     strcpy(name, "player");
   } else {
-    g_strlcpy(name, cl->name, sizeof(name));
+    q_strlcpy(name, cl->name, sizeof(name));
   }
 
   memset(buf, 0, sizeof(buf));
 
   if (msg && *msg != '\0') {
-    g_snprintf(buf, sizeof(buf), ": %s", msg);
+    q_snprintf(buf, sizeof(buf), ": %s", msg);
   }
 
   Sv_ClientPrint(cl->gclient, PRINT_HIGH, "You were kicked%s\n", buf);
@@ -746,7 +726,7 @@ void Sv_UserInfoChanged(sv_client_t *cl) {
     return;
   }
 
-  if (strchr(cl->user_info, '\xFF')) { // catch end of message exploit
+  if (q_strchr(cl->user_info, '\xFF')) { // catch end of message exploit
     Com_Print("Illegal user_info contained xFF from %s\n", Sv_NetaddrToString(cl));
     Sv_KickClient(cl, "Bad user info");
     return;
@@ -762,7 +742,7 @@ void Sv_UserInfoChanged(sv_client_t *cl) {
   svs.game->ClientUserInfoChanged(cl->gclient, cl->user_info);
 
   // name for C code, mask off high bit
-  g_strlcpy(cl->name, InfoString_Get(cl->user_info, "name"), sizeof(cl->name));
+  q_strlcpy(cl->name, InfoString_Get(cl->user_info, "name"), sizeof(cl->name));
   for (i = 0; i < sizeof(cl->name); i++) {
     cl->name[i] &= 127;
   }
@@ -781,7 +761,7 @@ void Sv_UserInfoChanged(sv_client_t *cl) {
 int32_t Sv_InstallerFrame(const installer_status_t *in) {
   static installer_status_t last;
 
-  if (in->state != last.state || strcmp(in->current_file, last.current_file)) {
+  if (in->state != last.state || q_strcmp(in->current_file, last.current_file)) {
     switch (in->state) {
       case INSTALLER_CHECKING:
         Com_Print("Checking binary version\u2026\n");
@@ -825,6 +805,35 @@ int32_t Sv_InstallerFrame(const installer_status_t *in) {
 }
 
 /**
+ * @brief On a dedicated server, sleeps out the remainder of the frame interval while
+ * waking on socket activity to read client packets at their true arrival time.
+ * @details The simulation only advances on @ref QUETOO_TICK_MILLIS boundaries, but
+ * the socket was historically serviced only at those same boundaries -- so a packet
+ * could sit in the kernel buffer for most of a tick before being timestamped,
+ * quantizing every ping estimate to the frame interval. Blocking on the socket
+ * instead of sleeping lets us stamp and ingest each datagram within a main-loop
+ * iteration, giving millisecond-resolution ping and answering connectionless queries
+ * (e.g. server-browser pings) without frame-boundary latency. Movement commands are
+ * command-driven and already processed on receipt, so this shifts only wall-clock
+ * timing, not the deterministic simulation result.
+ */
+static void Sv_WaitForPackets(const uint32_t msec) {
+
+  const uint32_t end = quetoo.ticks + msec;
+
+  while (quetoo.ticks < end) {
+
+    // block until a packet arrives or the budget elapses
+    Net_Sleep(end - quetoo.ticks);
+
+    // timestamp and ingest whatever arrived at its true receive time
+    quetoo.ticks = (uint32_t) SDL_GetTicks();
+    Sv_ReadPackets();
+    quetoo.ticks = (uint32_t) SDL_GetTicks();
+  }
+}
+
+/**
  * @brief Main server frame entry point; advances the simulation and services all clients.
  */
 void Sv_Frame(const uint32_t msec) {
@@ -846,7 +855,7 @@ void Sv_Frame(const uint32_t msec) {
 
     if (frame_delta < QUETOO_TICK_MILLIS) {
       if (dedicated->value) {
-        SDL_Delay(QUETOO_TICK_MILLIS - frame_delta);
+        Sv_WaitForPackets(QUETOO_TICK_MILLIS - frame_delta);
       }
 
       return;
@@ -890,14 +899,14 @@ void Sv_Frame(const uint32_t msec) {
     ticks_run++;
 
     const uint32_t tick_ms = (uint32_t) (SDL_GetTicks() - tick_start);
-    if (tick_ms > 50 && sv.frame_num > QUETOO_TICK_RATE) {
-      Com_Warn("Slow game tick: %ums (frame %u)\n", tick_ms, sv.frame_num);
+    if (tick_ms > QUETOO_TICK_MILLIS && sv.frame_num > QUETOO_TICK_RATE) {
+      Com_Debug(DEBUG_SERVER, "Slow game tick: %ums (frame %u)\n", tick_ms, sv.frame_num);
     }
   }
 
   const uint32_t sim_ms = (uint32_t) (SDL_GetTicks() - sim_start);
   if ((sim_ms > 100 || ticks_run > 2) && sv.frame_num > QUETOO_TICK_RATE) {
-    Com_Warn("Server frame overrun: %ums wall time, %d ticks\n", sim_ms, ticks_run);
+    Com_Debug(DEBUG_SERVER, "Server frame overrun: %ums wall time, %d ticks\n", sim_ms, ticks_run);
   }
 
   // clear entity flags, etc for next frame
@@ -918,9 +927,12 @@ static void Sv_InitLocal(void) {
   sv_demo_list = Cvar_Add("sv_demo_list", "", CVAR_SERVER_INFO, "A list of demo names to cycle through");
   sv_enforce_time = Cvar_Add("sv_enforce_time", va("%d", CMD_MSEC_MAX_DRIFT_ERRORS), 0, "Prevents the most blatant form of speed cheating, disable at your own risk");
   sv_hostname = Cvar_Add("sv_hostname", "Quetoo", CVAR_SERVER_INFO | CVAR_ARCHIVE, "The server hostname, visible in the server browser");
-  sv_min_clients = Cvar_Add("sv_min_clients", "0", CVAR_SERVER_INFO, "The minimum number of clients the server will allow");
+  sv_map = Cvar_Add("sv_map", "", CVAR_SERVER_INFO | CVAR_NO_SET, "The name of the current map.");
+  sv_map_list = Cvar_Add("sv_map_list", "maps.lst", 0, "The map list filename.");
+  sv_map_list_shuffle = Cvar_Add("sv_map_list_shuffle", "0", 0, "Enables map shuffling.");
   sv_max_clients = Cvar_Add("sv_max_clients", va("%d", MAX_CLIENTS), CVAR_SERVER_INFO | CVAR_LATCH, "The maximum number of clients the server will allow");
   sv_max_entities = Cvar_Add("sv_max_entities", va("%d", MAX_ENTITIES), CVAR_SERVER_INFO | CVAR_LATCH, "The maximum number of entities the server will allow");
+  sv_min_clients = Cvar_Add("sv_min_clients", "0", CVAR_SERVER_INFO, "The minimum number of clients the server will allow");
   sv_public = Cvar_Add("sv_public", "0", CVAR_SERVER_INFO, "Set to 1 to to advertise this server via the master server");
   sv_stats_url = Cvar_Add("sv_stats_url", "https://giblets.quetoo.org", CVAR_ARCHIVE, "URL to POST per-match stats to. Requires sv_public 1. Set to \"\" to disable.");
   sv_timeout = Cvar_Add("sv_timeout", va("%d", SV_TIMEOUT), 0, "The client connection timeout threshold in seconds");
@@ -955,13 +967,9 @@ void Sv_Init(void) {
 
   Sv_InitHttp();
 
-  Sv_InitGame();
+  Sv_InitMapList();
 
-  if (dedicated->value && Fs_Exists("server.cfg")) {
-    Com_Print("Executing server.cfg\n");
-    Cbuf_AddText("exec server.cfg\n");
-    Cbuf_Execute();
-  }
+  Sv_InitGame();
 }
 
 /**
@@ -972,6 +980,8 @@ void Sv_Shutdown(const char *msg) {
   Sv_ShutdownHttp();
 
   Sv_ShutdownServer(msg);
+
+  Sv_ShutdownMapList();
 
   Sv_ShutdownConsole();
 

@@ -52,8 +52,8 @@ cvar_t *cg_draw_weapon_y;
 cvar_t *cg_draw_weapon_z;
 cvar_t *cg_draw_vitals_pulse;
 cvar_t *cg_entity_bob;
-cvar_t *cg_entity_pulse;
 cvar_t *cg_entity_rotate;
+cvar_t *cg_force_skin;
 cvar_t *cg_fov;
 cvar_t *cg_fov_zoom;
 cvar_t *cg_fov_interpolate;
@@ -127,8 +127,8 @@ static void Cg_Init(void) {
   cg_draw_weapon_z = cgi.AddCvar("cg_draw_weapon_z", "0", CVAR_ARCHIVE, "The z offset for drawing the weapon model.");
   cg_draw_vitals_pulse = cgi.AddCvar("cg_draw_vitals_pulse", "1", CVAR_ARCHIVE, "Pulse the vitals when low");
   cg_entity_bob = cgi.AddCvar("cg_entity_bob", "1", CVAR_ARCHIVE, "Controls the bobbing of items");
-  cg_entity_pulse = cgi.AddCvar("cg_entity_pulse", "1", CVAR_ARCHIVE, "Controls the pulsing of items");
   cg_entity_rotate = cgi.AddCvar("cg_entity_rotate", "1", CVAR_ARCHIVE, "Controls the rotation of items");
+  cg_force_skin = cgi.AddCvar("cg_force_skin", "", CVAR_ARCHIVE | CVAR_R_MEDIA, "Force all other players to use this model/skin (e.g. \"qforcer/default\").");
   cg_fov = cgi.AddCvar("cg_fov", "110", CVAR_ARCHIVE, "Horizontal field of view, in degrees");
   cg_fov_zoom = cgi.AddCvar("cg_fov_zoom", "55", CVAR_ARCHIVE, "Zoomed in field of view");
   cg_fov_interpolate = cgi.AddCvar("cg_fov_interpolate", "1", CVAR_ARCHIVE, "Interpolate between field of view changes (default 1.0).");
@@ -209,29 +209,40 @@ static void Cg_Shutdown(void) {
  */
 static void Cg_ParseTeamInfo(const char *s) {
 
-  gchar **info = g_strsplit(s, "\\", 0);
-  const size_t count = g_strv_length(info);
+  Vector *info = $(alloc(Vector), initWithSize, sizeof(char *));
+
+  char buf[MAX_STRING_CHARS];
+  q_strlcpy(buf, s, sizeof(buf));
+  char *save = NULL;
+  for (char *tok = q_strtok_r(buf, "\\", &save); tok; tok = q_strtok_r(NULL, "\\", &save)) {
+    char *dup = q_strdup(tok);
+    $(info, addElement, &dup);
+  }
+
+  const size_t count = info->count;
 
   if (count != lengthof(cg_state.teams) * 4) {
-    g_strfreev(info);
+    for (size_t i = 0; i < count; i++) { free(VectorValue(info, char *, i)); }
+    release(info);
     Cg_Error("Invalid team data: %s\n", s);
   }
 
   cg_team_info_t *team = cg_state.teams;
   for (size_t i = 0; i < count; i += 4, team++) {
 
-    team->id = atoi(info[i + 0]);
+    team->id = atoi(VectorValue(info, char *, i + 0));
 
-    g_strlcpy(team->name, info[i + 1], sizeof(team->name));
+    q_strlcpy(team->name, VectorValue(info, char *, i + 1), sizeof(team->name));
 
-    team->hue = atoi(info[i + 2]);
+    team->hue = atoi(VectorValue(info, char *, i + 2));
 
-    if (!Color_Parse(info[i + 3], &team->color)) {
+    if (!Color_Parse(VectorValue(info, char *, i + 3), &team->color)) {
       team->color = color_white;
     }
   }
 
-  g_strfreev(info);
+  for (size_t i = 0; i < count; i++) { free(VectorValue(info, char *, i)); }
+  release(info);
 }
 
 /**

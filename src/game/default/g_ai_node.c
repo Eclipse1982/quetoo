@@ -22,6 +22,37 @@
 #include "g_local.h"
 #include "bg_pmove.h"
 
+#define AI_NODE(vector, index) VectorElement((vector), ai_node_t, (index))
+#define AI_LINK(vector, index) VectorElement((vector), ai_link_t, (index))
+#define AI_NODE_ID(vector, index) (VectorValue((vector), ai_node_id_t, (index)))
+#define AI_PLATFORM(vector, index) (VectorValue((vector), g_entity_t *, (index)))
+
+/**
+ * @brief Cached spatial acceleration structures for the navigation graph.
+ *
+ * The kd-tree accelerates G_Ai_Node_FindClosest queries (O(log n) average vs.
+ * the previous O(n) linear scan), and is rebuilt lazily after any mutation
+ * of the global node array.
+ */
+static struct gridkdtree_s *g_ai_nodes_kdtree = NULL;
+static vec3_t *g_ai_nodes_kdtree_positions = NULL;
+static uint32_t g_ai_nodes_kdtree_count = 0;
+
+/**
+ * @brief Invalidates the cached kd-tree. Must be called whenever the
+ * underlying g_ai_nodes array is mutated (add/remove/move/reload).
+ */
+static void G_Ai_Node_InvalidateSpatialIndex(void) {
+  if (g_ai_nodes_kdtree) {
+    gridkdtree_free(&g_ai_nodes_kdtree);
+  }
+  if (g_ai_nodes_kdtree_positions) {
+    free(g_ai_nodes_kdtree_positions);
+    g_ai_nodes_kdtree_positions = NULL;
+  }
+  g_ai_nodes_kdtree_count = 0;
+}
+
 /**
  * @brief State used during player roam recording for AI node development.
  */
@@ -36,9 +67,9 @@ static struct {
 
   button_state_t latched_buttons, old_buttons, buttons;
 
-  GArray *test_path;
+  Vector *test_path;
 
-  guint file_nodes, file_links;
+  uint32_t file_nodes, file_links;
 
   bool do_noding, drop_nodes;
 } g_ai_player_roam;
@@ -46,14 +77,14 @@ static struct {
 /**
  * @brief Returns a test path between the last two recorded nodes for visualization.
  */
-GArray *G_Ai_Node_TestPath(void) {
+Vector *G_Ai_Node_TestPath(void) {
 
   if (!g_ai_node_dev->integer) {
     return NULL;
   }
 
   if (g_ai_player_roam.test_path) {
-    g_array_unref(g_ai_player_roam.test_path);
+    release(g_ai_player_roam.test_path);
     g_ai_player_roam.test_path = NULL;
   }
 
@@ -72,7 +103,7 @@ typedef struct {
   // persisted to disk
 
   vec3_t position;
-  GArray *links;
+  Vector *links;
 
   // only used for nav purposes
 
@@ -83,14 +114,21 @@ typedef struct {
 /**
  * @brief The global array of navigation nodes for the current map.
  */
-static GArray *g_ai_nodes;
+static Vector *g_ai_nodes;
+
+/**
+ * @brief The global array of platforms for the current map.
+ */
+static Vector *g_ai_platforms;
 
 /**
  * @brief Returns the index of a node pointer within the global node array.
  */
 static inline ai_node_id_t G_Ai_Node_Index(const ai_node_t *node) {
-  return node - (ai_node_t *) g_ai_nodes->data;
+  return node - (ai_node_t *) g_ai_nodes->elements;
 }
+
+static void G_Ai_Node_FreePathPool(void);
 
 /**
  * @brief Returns true if the given node is visible (unobstructed) from the specified position.
@@ -103,28 +141,105 @@ static bool G_Ai_Node_Visible(const vec3_t position, const ai_node_id_t node) {
 /**
  * @brief Returns the total number of navigation nodes currently loaded.
  */
-guint G_Ai_Node_Count(void) {
+uint32_t G_Ai_Node_Count(void) {
 
-  return g_ai_nodes ? g_ai_nodes->len : 0;
+  return g_ai_nodes ? g_ai_nodes->count : 0;
+}
+
+/**
+ * @brief Lazily (re)builds the kd-tree spatial index over g_ai_nodes.
+ * Returns true on success. The index is invalidated whenever the node
+ * array is mutated (see G_Ai_Node_InvalidateSpatialIndex callers).
+ */
+static bool G_Ai_Node_EnsureSpatialIndex(void) {
+
+  if (!g_ai_nodes || g_ai_nodes->count == 0) {
+    return false;
+  }
+
+  if (g_ai_nodes_kdtree && g_ai_nodes_kdtree_count == g_ai_nodes->count) {
+    return true;
+  }
+
+  G_Ai_Node_InvalidateSpatialIndex();
+
+  const uint32_t n = g_ai_nodes->count;
+  g_ai_nodes_kdtree_positions = malloc(sizeof(vec3_t) * n);
+  if (!g_ai_nodes_kdtree_positions) {
+    return false;
+  }
+
+  for (uint32_t i = 0; i < n; i++) {
+    g_ai_nodes_kdtree_positions[i] = AI_NODE(g_ai_nodes, i)->position;
+  }
+
+  g_ai_nodes_kdtree = gridkdtree_create(g_ai_nodes_kdtree_positions, n);
+  if (!g_ai_nodes_kdtree) {
+    free(g_ai_nodes_kdtree_positions);
+    g_ai_nodes_kdtree_positions = NULL;
+    return false;
+  }
+
+  g_ai_nodes_kdtree_count = n;
+  return true;
+}
+
+typedef struct {
+  vec3_t position;
+  bool only_visible;
+  bool prefer_level;
+} ai_node_query_filter_t;
+
+static bool G_Ai_Node_FindClosestFilter(const size_t nodenum, void *data, float *distance) {
+  const ai_node_query_filter_t *filter = data;
+  const ai_node_t *node = AI_NODE(g_ai_nodes, nodenum);
+
+  vec3_t dir = Vec3_Subtract(filter->position, node->position);
+
+  if (filter->prefer_level && !(gi.PointContents(node->position) & CONTENTS_MASK_LIQUID)) {
+    dir.z *= 4.0f;
+  }
+
+  *distance = Vec3_LengthSquared(dir);
+
+  return !filter->only_visible || G_Ai_Node_Visible(filter->position, nodenum);
 }
 
 /**
  * @brief Finds the closest navigation node to the given position within the specified distance.
+ *
+ * Uses the cached kd-tree spatial index (built lazily) to gather candidate
+ * nodes within `max_distance` and selects the best one that passes the
+ * `only_visible` / `prefer_level` filters. Falls back to a linear scan if
+ * the spatial index is unavailable.
  */
 ai_node_id_t G_Ai_Node_FindClosest(const vec3_t position, const float max_distance, const bool only_visible, const bool prefer_level) {
 
-  if (!g_ai_nodes)
+  if (!g_ai_nodes || g_ai_nodes->count == 0) {
     return AI_NODE_INVALID;
+  }
 
   ai_node_id_t closest = AI_NODE_INVALID;
   float closest_dist = 0;
   const float dist_squared = max_distance * max_distance;
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  if (G_Ai_Node_EnsureSpatialIndex()) {
+    ai_node_query_filter_t filter = {
+      .position = position,
+      .only_visible = only_visible,
+      .prefer_level = prefer_level
+    };
+
+    const size_t node = gridkdtree_query_filter(g_ai_nodes_kdtree, position, max_distance, G_Ai_Node_FindClosestFilter, &filter);
+
+    return node == SIZE_MAX ? AI_NODE_INVALID : (ai_node_id_t) node;
+  }
+
+  // Fallback: linear scan (kd-tree build failed).
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     vec3_t dir = Vec3_Subtract(position, node->position);
-    // weigh the Z axis more heavily
     if (prefer_level && !(gi.PointContents(node->position) & CONTENTS_MASK_LIQUID)) {
       dir.z *= 4.0f;
     }
@@ -150,27 +265,30 @@ ai_node_id_t G_Ai_Node_Create(const vec3_t position) {
   }
 
   if (!g_ai_nodes) {
-    g_ai_nodes = g_array_new(false, true, sizeof(ai_node_t));
+    g_ai_nodes = $(alloc(Vector), initWithSize, sizeof(ai_node_t));
   }
 
-  g_ai_nodes = g_array_append_val(g_ai_nodes, (ai_node_t) {
+  ai_node_t node = (ai_node_t) {
     .position = position
-  });
+  };
+  $(g_ai_nodes, addElement, &node);
 
-  G_Ai_Debug("Dropped new node %d\n", g_ai_nodes->len - 1);
+  G_Ai_Node_InvalidateSpatialIndex();
 
-  return g_ai_nodes->len - 1;
+  G_Ai_Debug("Dropped new node %zu\n", g_ai_nodes->count - 1);
+
+  return g_ai_nodes->count - 1;
 }
 
 /**
  * @brief Returns true if node a has a directed link to node b.
  */
 bool G_Ai_Node_IsLinked(const ai_node_id_t a, const ai_node_id_t b) {
-  const ai_node_t *node_a = &g_array_index(g_ai_nodes, ai_node_t, a);
+  const ai_node_t *node_a = AI_NODE(g_ai_nodes, a);
 
   if (node_a->links) {
-    for (guint i = 0; i < node_a->links->len; i++) {
-      const ai_link_t *link = &g_array_index(node_a->links, ai_link_t, i);
+    for (uint32_t i = 0; i < node_a->links->count; i++) {
+      const ai_link_t *link = AI_LINK(node_a->links, i);
 
       if (link->id == b) {
         return true;
@@ -184,8 +302,8 @@ bool G_Ai_Node_IsLinked(const ai_node_id_t a, const ai_node_id_t b) {
 /**
  * @brief Returns the array of outgoing links for the specified node.
  */
-const GArray *G_Ai_Node_GetLinks(const ai_node_id_t a) {
-  const ai_node_t *node_a = &g_array_index(g_ai_nodes, ai_node_t, a);
+const Vector *G_Ai_Node_GetLinks(const ai_node_id_t a) {
+  const ai_node_t *node_a = AI_NODE(g_ai_nodes, a);
   return node_a->links;
 }
 
@@ -194,7 +312,7 @@ const GArray *G_Ai_Node_GetLinks(const ai_node_id_t a) {
  */
 void G_Ai_Node_Link(const ai_node_id_t a, const ai_node_id_t b, const float cost) {
 
-  if (!g_ai_nodes || a >= g_ai_nodes->len || b >= g_ai_nodes->len) {
+  if (!g_ai_nodes || a >= g_ai_nodes->count || b >= g_ai_nodes->count) {
     return;
   }
 
@@ -202,16 +320,17 @@ void G_Ai_Node_Link(const ai_node_id_t a, const ai_node_id_t b, const float cost
     return;
   }
 
-  ai_node_t *node_a = &g_array_index(g_ai_nodes, ai_node_t, a);
+  ai_node_t *node_a = AI_NODE(g_ai_nodes, a);
 
   if (!node_a->links) {
-    node_a->links = g_array_new(false, false, sizeof(ai_link_t));
+    node_a->links = $(alloc(Vector), initWithSize, sizeof(ai_link_t));
   }
 
-  node_a->links = g_array_append_vals(node_a->links, &(ai_link_t) {
+  ai_link_t link = (ai_link_t) {
     .id = b,
     .cost = cost
-  }, 1);
+  };
+  $(node_a->links, addElement, &link);
 
   G_Ai_Debug("Connected %d -> %d\n", a, b);
 }
@@ -237,17 +356,17 @@ static inline void G_Ai_Node_LinkDefault(const ai_node_id_t a, const ai_node_id_
  */
 static void G_Ai_Node_Unlink(const ai_node_id_t a, const ai_node_id_t b) {
   {
-    ai_node_t *node_a = &g_array_index(g_ai_nodes, ai_node_t, a);
+    ai_node_t *node_a = AI_NODE(g_ai_nodes, a);
 
     if (node_a->links) {
-      for (guint i = 0; i < node_a->links->len; i++) {
-        const ai_link_t *link = &g_array_index(node_a->links, ai_link_t, i);
+      for (uint32_t i = 0; i < node_a->links->count; i++) {
+        const ai_link_t *link = AI_LINK(node_a->links, i);
 
         if (link->id == b) {
-          node_a->links = g_array_remove_index_fast(node_a->links, i);
+          $(node_a->links, removeElementAtIndex, i);
 
-          if (!node_a->links->len) {
-            g_array_free(node_a->links, true);
+          if (!node_a->links->count) {
+            release(node_a->links);
             node_a->links = NULL;
           }
           break;
@@ -257,17 +376,17 @@ static void G_Ai_Node_Unlink(const ai_node_id_t a, const ai_node_id_t b) {
   }
 
   {
-    ai_node_t *node_b = &g_array_index(g_ai_nodes, ai_node_t, b);
+    ai_node_t *node_b = AI_NODE(g_ai_nodes, b);
   
     if (node_b->links) {
-      for (guint i = 0; i < node_b->links->len; i++) {
-        const ai_link_t *link = &g_array_index(node_b->links, ai_link_t, i);
+      for (uint32_t i = 0; i < node_b->links->count; i++) {
+        const ai_link_t *link = AI_LINK(node_b->links, i);
 
         if (link->id == a) {
-          node_b->links = g_array_remove_index_fast(node_b->links, i);
+          $(node_b->links, removeElementAtIndex, i);
 
-          if (!node_b->links->len) {
-            g_array_free(node_b->links, true);
+          if (!node_b->links->count) {
+            release(node_b->links);
             node_b->links = NULL;
           }
           break;
@@ -281,14 +400,14 @@ static void G_Ai_Node_Unlink(const ai_node_id_t a, const ai_node_id_t b) {
  * @brief Removes all links connected to the specified node.
  */
 static void G_Ai_Node_UnlinkAll(const ai_node_id_t id) {
-  const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, id);
+  const ai_node_t *node = AI_NODE(g_ai_nodes, id);
 
   if (!node->links) {
     return;
   }
 
-  for (guint i = node->links->len - 1; ; i--) {
-    G_Ai_Node_Unlink(id, g_array_index(node->links, ai_link_t, i).id);
+  for (uint32_t i = node->links->count - 1; ; i--) {
+    G_Ai_Node_Unlink(id, AI_LINK(node->links, i)->id);
     
     if (i == 0 || !node->links) {
       break;
@@ -302,15 +421,15 @@ static void G_Ai_Node_UnlinkAll(const ai_node_id_t id) {
 */
 static void G_Ai_Node_Adjust(const ai_node_id_t id) {
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     if (!node->links) {
       continue;
     }
 
-    for (guint l = 0; l < node->links->len; l++) {
-      ai_link_t *link = &g_array_index(node->links, ai_link_t, l);
+    for (uint32_t l = 0; l < node->links->count; l++) {
+      ai_link_t *link = AI_LINK(node->links, l);
 
       if (link->id >= id) {
         link->id--;
@@ -324,16 +443,18 @@ static void G_Ai_Node_Adjust(const ai_node_id_t id) {
  */
 void G_Ai_Node_Destroy(const ai_node_id_t id) {
 
-  if (!g_ai_nodes || id >= g_ai_nodes->len) {
+  if (!g_ai_nodes || id >= g_ai_nodes->count) {
     gi.Warn("Invalid node id %u\n", id);
     return;
   }
 
   G_Ai_Node_UnlinkAll(id);
-  g_ai_nodes = g_array_remove_index(g_ai_nodes, id);
+  $(g_ai_nodes, removeElementAtIndex, id);
 
-  if (!g_ai_nodes->len) {
-    g_array_free(g_ai_nodes, true);
+  G_Ai_Node_InvalidateSpatialIndex();
+
+  if (!g_ai_nodes->count) {
+    release(g_ai_nodes);
     g_ai_nodes = NULL;
   } else {
     G_Ai_Node_Adjust(id);
@@ -358,7 +479,7 @@ static bool G_Ai_Node_OnGround(const g_client_t *cl) {
  */
 vec3_t G_Ai_Node_GetPosition(const ai_node_id_t node) {
 
-  return g_array_index(g_ai_nodes, ai_node_t, node).position;
+  return AI_NODE(g_ai_nodes, node)->position;
 }
 
 /**
@@ -366,15 +487,15 @@ vec3_t G_Ai_Node_GetPosition(const ai_node_id_t node) {
  */
 static void G_Ai_Node_UpdateCosts(const ai_node_id_t id) {
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
-    if (!node->links || !node->links->len) {
+    if (!node->links || !node->links->count) {
       continue;
     }
 
-    for (guint l = 0; l < node->links->len; l++) {
-      ai_link_t *link = &g_array_index(node->links, ai_link_t, l);
+    for (uint32_t l = 0; l < node->links->count; l++) {
+      ai_link_t *link = AI_LINK(node->links, l);
 
       if (id == i || link->id == id) {
         link->cost = G_Ai_Node_Cost(i, link->id);
@@ -390,7 +511,7 @@ static void G_Ai_Node_UpdateCosts(const ai_node_id_t id) {
 static bool G_Ai_PlatformAccessible(const vec3_t position) {
 
   G_ForEachEntity(ent, {
-    if (!ent->classname || strcmp(ent->classname, "func_plat") != 0) {
+    if (!ent->classname || q_strcmp(ent->classname, "func_plat") != 0) {
       continue;
     }
 
@@ -458,16 +579,16 @@ bool G_Ai_Node_CanPathTo(const vec3_t position) {
 /**
  * @brief Check if the node we want to move towards is currently pathable.
  */
-bool G_Ai_Path_CanPathTo(const GArray *path, const guint index) {
+bool G_Ai_Path_CanPathTo(const Vector *path, const uint32_t index) {
 
   // sanity
-  if (index >= path->len) {
+  if (index >= path->count) {
     return true;
   }
 
   // if we're heading onto a mover node, only allow us to go forth
   // if the mover is there
-  return G_Ai_Node_CanPathTo(g_array_index(g_ai_nodes, ai_node_t, g_array_index(path, ai_node_id_t, index)).position);
+  return G_Ai_Node_CanPathTo(AI_NODE(g_ai_nodes, AI_NODE_ID(path, index))->position);
 }
 
 /**
@@ -496,7 +617,7 @@ void G_Ai_Node_PlayerRoam(g_client_t *cl, const pm_cmd_t *cmd) {
   g_ai_player_roam.latched_buttons |= g_ai_player_roam.buttons & ~g_ai_player_roam.old_buttons;
   
   const bool allow_adjustments = g_ai_node_dev->integer == 1;
-  const bool do_noding = allow_adjustments && g_ai_player_roam.drop_nodes && cl->ps.pm_state.type == PM_NORMAL;  
+  const bool do_noding = allow_adjustments && g_ai_player_roam.drop_nodes && cl->ps.pm_state.type == PM_NORMAL;
 
   // we just switched between noclip/not noclip, clear some stuff
   // so we don't accidentally drop nodes
@@ -625,7 +746,7 @@ void G_Ai_Node_PlayerRoam(g_client_t *cl, const pm_cmd_t *cmd) {
   // "use" moves node
   } else if (allow_adjustments && ent->move_node) {
     if (g_ai_player_roam.last_nodes[0] != AI_NODE_INVALID) {
-      ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, g_ai_player_roam.last_nodes[0]);
+      ai_node_t *node = AI_NODE(g_ai_nodes, g_ai_player_roam.last_nodes[0]);
       node->position = ent->s.origin;
 
       if (cmd->up < 0) {
@@ -748,16 +869,18 @@ typedef struct {
   };
 } ai_unique_link_t;
 
+typedef struct {
+  ai_unique_link_t link;
+  int32_t bits;
+} ai_render_link_t;
+
 /**
  * @brief Renders a single node link line for developer visualization.
  */
-static void G_Ai_Node_RenderLinks(gpointer key, gpointer value, gpointer userdata) {
-
-  const ai_unique_link_t ulink = { .v = GPOINTER_TO_INT(key) };
-  const int32_t bits = GPOINTER_TO_INT(value);
+static void G_Ai_Node_RenderLink(const ai_unique_link_t ulink, const int32_t bits) {
   
-  const ai_node_t *node_a = &g_array_index(g_ai_nodes, ai_node_t, ulink.a);
-  const ai_node_t *node_b = &g_array_index(g_ai_nodes, ai_node_t, ulink.b);
+  const ai_node_t *node_a = AI_NODE(g_ai_nodes, ulink.a);
+  const ai_node_t *node_b = AI_NODE(g_ai_nodes, ulink.b);
 
   g_client_t *client = NULL;
   G_ForEachClient(cl, {
@@ -786,14 +909,14 @@ static void G_Ai_Node_RenderLinks(gpointer key, gpointer value, gpointer userdat
 /**
  * @brief Returns true if the specified node ID is present in the given path array.
  */
-static bool G_Ai_NodeInPath(GArray *path, ai_node_id_t node) {
+static bool G_Ai_NodeInPath(Vector *path, ai_node_id_t node) {
 
   if (!path) {
     return false;
   }
 
-  for (guint i = 0; i < path->len; i++) {
-    if (g_array_index(path, ai_node_id_t, i) == node) {
+  for (uint32_t i = 0; i < path->count; i++) {
+    if (AI_NODE_ID(path, i) == node) {
       return true;
     }
   }
@@ -828,10 +951,10 @@ void G_Ai_Node_Render(void) {
 
   g_entity_t *ent = client->entity;
 
-  GHashTable *unique_links = g_hash_table_new(g_direct_hash, g_direct_equal);
+  Vector *unique_links = $(alloc(Vector), initWithSize, sizeof(ai_render_link_t));
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
     const bool in_path = G_Ai_NodeInPath(g_ai_player_roam.test_path, i);
 
     if (G_Ai_Node_Visible(Vec3_Add(ent->s.origin, client->ps.pm_state.view_offset), i)) {
@@ -861,8 +984,8 @@ void G_Ai_Node_Render(void) {
 
     if (node->links) {
 
-      for (guint l = 0; l < node->links->len; l++) {
-        const ai_link_t *link = &g_array_index(node->links, ai_link_t, l);
+      for (uint32_t l = 0; l < node->links->count; l++) {
+        const ai_link_t *link = AI_LINK(node->links, l);
         ai_unique_link_t ulink;
         int32_t bit;
 
@@ -884,19 +1007,34 @@ void G_Ai_Node_Render(void) {
           bit |= 16;
         }
 
-        if (!g_hash_table_contains(unique_links, GINT_TO_POINTER(ulink.v))) {
-          g_hash_table_insert(unique_links, GINT_TO_POINTER(ulink.v), GINT_TO_POINTER(bit));
-        } else {
-          int32_t existing_bit = GPOINTER_TO_INT(g_hash_table_lookup(unique_links, GINT_TO_POINTER(ulink.v)));
-          g_hash_table_replace(unique_links, GINT_TO_POINTER(ulink.v), GINT_TO_POINTER(existing_bit | bit));
+        bool found = false;
+
+        for (uint32_t u = 0; u < unique_links->count; u++) {
+          ai_render_link_t *render_link = VectorElement(unique_links, ai_render_link_t, u);
+          if (render_link->link.v == ulink.v) {
+            render_link->bits |= bit;
+            found = true;
+            break;
+          }
+        }
+
+        if (!found) {
+          ai_render_link_t render_link = {
+            .link = ulink,
+            .bits = bit
+          };
+          $(unique_links, addElement, &render_link);
         }
       }
     }
   }
 
-  g_hash_table_foreach(unique_links, G_Ai_Node_RenderLinks, NULL);
+  for (uint32_t i = 0; i < unique_links->count; i++) {
+    const ai_render_link_t *render_link = VectorElement(unique_links, ai_render_link_t, i);
+    G_Ai_Node_RenderLink(render_link->link, render_link->bits);
+  }
 
-  g_hash_table_destroy(unique_links);
+  release(unique_links);
 
   // draw the bots' targets
   G_ForEachClient(cl, {
@@ -935,7 +1073,7 @@ void G_Ai_InitNodes(void) {
 
   char filename[MAX_OS_PATH];
 
-  g_snprintf(filename, sizeof(filename), "maps/%s.nav", g_level.name);
+  q_snprintf(filename, sizeof(filename), "maps/%s.nav", g_level.name);
 
   if (!gi.FileExists(filename)) {
     gi.Warn("No navigation file exists for this map; bots will be dumb!\nUse `g_ai_node_dev` to set up nodes.\n");
@@ -961,27 +1099,38 @@ void G_Ai_InitNodes(void) {
     return;
   }
 
-  guint num_nodes;
+  uint32_t num_nodes;
   gi.ReadFile(file, &num_nodes, sizeof(num_nodes), 1);
 
-  g_ai_nodes = g_array_sized_new(false, true, sizeof(ai_node_t), num_nodes);
-  g_array_set_size(g_ai_nodes, num_nodes);
+  g_ai_nodes = $(alloc(Vector), initWithSize, sizeof(ai_node_t));
 
-  guint total_links = 0;
+  for (uint32_t i = 0; i < num_nodes; i++) {
+    ai_node_t node = { 0 };
+    $(g_ai_nodes, addElement, &node);
+  }
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  G_Ai_Node_InvalidateSpatialIndex();
+
+  uint32_t total_links = 0;
+
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     gi.ReadFile(file, &node->position, sizeof(node->position), 1);
 
-    guint num_links;
+    uint32_t num_links;
   
     gi.ReadFile(file, &num_links, sizeof(num_links), 1);
 
     if (num_links) {
-      node->links = g_array_sized_new(false, false, sizeof(ai_link_t), num_links);
-      g_array_set_size(node->links, num_links);
-      gi.ReadFile(file, node->links->data, sizeof(ai_link_t), num_links);
+      node->links = $(alloc(Vector), initWithSize, sizeof(ai_link_t));
+
+      for (uint32_t l = 0; l < num_links; l++) {
+        ai_link_t link = { 0 };
+        $(node->links, addElement, &link);
+      }
+
+      gi.ReadFile(file, node->links->elements, sizeof(ai_link_t), num_links);
       total_links += num_links;
 
       G_Ai_Node_Unlink(i, i);
@@ -996,11 +1145,11 @@ void G_Ai_InitNodes(void) {
   g_ai_player_roam.file_nodes = num_nodes;
   g_ai_player_roam.file_links = 0;
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     if (node->links) {
-      g_ai_player_roam.file_links += node->links->len;
+      g_ai_player_roam.file_links += node->links->count;
     }
   }
 }
@@ -1018,7 +1167,7 @@ static void G_Ai_CheckNodes(void) {
         continue;
       }
 
-      const ai_node_id_t node = G_Ai_Node_FindClosest(ent->s.origin, WALKING_DISTANCE * 2.5f, true, false);
+      ai_node_id_t node = G_Ai_Node_FindClosest(ent->s.origin, WALKING_DISTANCE * 2.5f, true, false);
 
       if (node == AI_NODE_INVALID) {
         gi.Warn("Entity %s @ %s appears to be unreachable by nodes\n", ent->classname, vtos(ent->s.origin));
@@ -1026,8 +1175,8 @@ static void G_Ai_CheckNodes(void) {
     });
   }
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
     
     if (gi.PointContents(node->position) & CONTENTS_MASK_SOLID) {
       gi.Warn("Node %i @ %s is inside of solid\n", i, vtos(node->position));
@@ -1045,22 +1194,31 @@ void G_Ai_NodesReady(void) {
     return;
   }
 
-  const guint added_nodes = g_ai_nodes->len - g_ai_player_roam.file_nodes;
-  guint added_links = 0;
+  const uint32_t added_nodes = g_ai_nodes->count - g_ai_player_roam.file_nodes;
+  uint32_t added_links = 0;
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     if (node->links) {
-      added_links += node->links->len;
+      added_links += node->links->count;
     }
   }
 
   added_links -= g_ai_player_roam.file_links;
   gi.Print("  Game loaded %u additional nodes with %u new links.\n", added_nodes, added_links);
 
+  G_ForEachEntity(ent, {
+    if (ent->classname && q_strcmp(ent->classname, "func_plat") == 0) {
+      if (!g_ai_platforms) {
+        g_ai_platforms = $(alloc(Vector), initWithSize, sizeof(g_entity_t *));
+      }
+      $(g_ai_platforms, addElement, &ent);
+    }
+  });
+
   /*if (g_ai_node_dev->integer != 1) {
-    const guint optimized = Ai_OptimizeNodes();
+    const uint32_t optimized = Ai_OptimizeNodes();
     gi.Print("  %u nodes optimized\n", optimized);
   }*/
 
@@ -1079,7 +1237,7 @@ void G_Ai_SaveNodes(void) {
 
   char filename[MAX_OS_PATH];
 
-  g_snprintf(filename, sizeof(filename), "maps/%s.nav", g_level.name);
+  q_snprintf(filename, sizeof(filename), "maps/%s.nav", g_level.name);
 
   if (!g_ai_nodes) {
     gi.Warn("No nodes to write.\n");
@@ -1093,18 +1251,20 @@ void G_Ai_SaveNodes(void) {
   gi.WriteFile(file, &magic, sizeof(magic), 1);
   gi.WriteFile(file, &version, sizeof(version), 1);
 
-  gi.WriteFile(file, &g_ai_nodes->len, sizeof(g_ai_nodes->len), 1);
+  const uint32_t num_nodes = (uint32_t) g_ai_nodes->count;
+  gi.WriteFile(file, &num_nodes, sizeof(num_nodes), 1);
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    const ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
     gi.WriteFile(file, &node->position, sizeof(node->position), 1);
 
     if (node->links) {
-      gi.WriteFile(file, &node->links->len, sizeof(node->links->len), 1);
-      gi.WriteFile(file, node->links->data, sizeof(ai_link_t), node->links->len);
+      const uint32_t num_links = (uint32_t) node->links->count;
+      gi.WriteFile(file, &num_links, sizeof(num_links), 1);
+      gi.WriteFile(file, node->links->elements, sizeof(ai_link_t), node->links->count);
     } else {
-      guint len = 0;
+      uint32_t len = 0;
       gi.WriteFile(file, &len, sizeof(len), 1);
     }
   }
@@ -1122,16 +1282,24 @@ void G_Ai_SaveNodes(void) {
 void G_Ai_DeleteNodes(void) {
 
   if (g_ai_nodes) {
-    for (guint i = 0; i < g_ai_nodes->len; i++) {
-      ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+    for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+      ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
       if (node->links) {
-        g_array_free(node->links, true);
+        release(node->links);
       }
     }
 
-    g_array_set_size(g_ai_nodes, 0);
+    $(g_ai_nodes, removeAllElements);
   }
+
+  if (g_ai_platforms) {
+    release(g_ai_platforms);
+    g_ai_platforms = NULL;
+  }
+
+  G_Ai_Node_InvalidateSpatialIndex();
+  G_Ai_Node_FreePathPool();
 }
 
 /**
@@ -1140,23 +1308,76 @@ void G_Ai_DeleteNodes(void) {
 void G_Ai_ShutdownNodes(void) {
 
   if (g_ai_nodes) {
-    for (guint i = 0; i < g_ai_nodes->len; i++) {
-      ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+    for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+      ai_node_t *node = AI_NODE(g_ai_nodes, i);
 
       if (node->links) {
-        g_array_free(node->links, true);
+        release(node->links);
       }
     }
 
-    g_array_free(g_ai_nodes, true);
+    release(g_ai_nodes);
     g_ai_nodes = NULL;
   }
+
+  if (g_ai_platforms) {
+    release(g_ai_platforms);
+    g_ai_platforms = NULL;
+  }
+
+  G_Ai_Node_InvalidateSpatialIndex();
+  G_Ai_Node_FreePathPool();
 }
 
 typedef struct {
   ai_node_id_t id;
   float priority;
 } ai_node_priority_t;
+
+static struct gheap_s *g_ai_node_path_queue;
+static ai_node_priority_t *g_ai_node_path_entries;
+static size_t g_ai_node_path_capacity;
+static size_t g_ai_node_path_count;
+
+static void G_Ai_Node_FreePathPool(void) {
+
+  gheap_free(&g_ai_node_path_queue);
+  free(g_ai_node_path_entries);
+  g_ai_node_path_entries = NULL;
+  g_ai_node_path_capacity = 0;
+  g_ai_node_path_count = 0;
+}
+
+static bool G_Ai_Node_EnsurePathPool(const size_t capacity) {
+
+  if (g_ai_node_path_queue && g_ai_node_path_capacity >= capacity) {
+    gheap_reset(g_ai_node_path_queue);
+    g_ai_node_path_count = 0;
+    return true;
+  }
+
+  G_Ai_Node_FreePathPool();
+
+  g_ai_node_path_queue = gheap_create(capacity);
+  g_ai_node_path_entries = malloc(sizeof(ai_node_priority_t) * capacity);
+
+  if (!g_ai_node_path_queue || !g_ai_node_path_entries) {
+    G_Ai_Node_FreePathPool();
+    return false;
+  }
+
+  g_ai_node_path_capacity = capacity;
+  return true;
+}
+
+static ai_node_priority_t *G_Ai_Node_AllocPathEntry(void) {
+
+  if (g_ai_node_path_count == g_ai_node_path_capacity) {
+    return NULL;
+  }
+
+  return &g_ai_node_path_entries[g_ai_node_path_count++];
+}
 
 #define AI_MAX_DROP_HEIGHT 512.f
 #define AI_DROP_PENALTY_START 128.f
@@ -1165,12 +1386,12 @@ typedef struct {
 #define AI_DROP_DAMAGE_PENALTY_SCALE 6.f
 
 static inline float G_Ai_LinkCost(const ai_node_id_t a, const ai_node_id_t b) {
-  const ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, a);
+  const ai_node_t *node = AI_NODE(g_ai_nodes, a);
 
   assert(node->links);
 
-  for (guint i = 0; i < node->links->len; i++) {
-    const ai_link_t *link = &g_array_index(node->links, ai_link_t, i);
+  for (uint32_t i = 0; i < node->links->count; i++) {
+    const ai_link_t *link = AI_LINK(node->links, i);
 
     if (link->id == b) {
       return link->cost;
@@ -1231,7 +1452,7 @@ static float G_Ai_EstimatedFallDamage(const float drop, const int32_t gravity, c
   return Maxf(0.f, damage);
 }
 
-GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const ai_node_id_t end, const G_Ai_NodeCostFunc heuristic, float *length) {
+Vector *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const ai_node_id_t end, const G_Ai_NodeCostFunc heuristic, float *length) {
   
   if (length) {
     *length = 0;
@@ -1244,42 +1465,60 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
   
   // Pre-collect func_plat entities once so G_Ai_PlatformAccessible doesn't
   // call G_ForEachEntity for every link expansion inside the A* loop.
-  GArray *platforms = NULL;
-  G_ForEachEntity(ent, {
-    if (ent->classname && strcmp(ent->classname, "func_plat") == 0) {
-      if (!platforms) {
-        platforms = g_array_new(false, false, sizeof(g_entity_t *));
-      }
-      platforms = g_array_append_vals(platforms, &ent, 1);
-    }
-  });
 
-  GHashTable *costs_started = g_hash_table_new(g_direct_hash, g_direct_equal);
-  GArray *queue = g_array_new(false, false, sizeof(ai_node_priority_t));
+  // size on 64k nodes is, say, 8kb.
+  const size_t costs_started_words = ((size_t) g_ai_nodes->count + 31u) / 32u;
+  uint32_t *costs_started = calloc(costs_started_words, sizeof(*costs_started));
+  if (!costs_started) {
+    return NULL;
+  }
+  uint32_t visited = 0;
+  // Min-heap open set (priority = f-cost). Replaces the previous sorted-array
+  // queue (O(n) insertion) with an O(log n) binary heap from g_ai_grid.c.
+  // Capacity is bounded by the node count plus headroom for re-insertions
+  // (A* may push a better-cost duplicate before popping the stale one).
+  const size_t heap_capacity = (size_t) g_ai_nodes->count * 4 + 16;
+  if (!G_Ai_Node_EnsurePathPool(heap_capacity)) {
+    free(costs_started);
+    return NULL;
+  }
+
+  struct gheap_s *queue = g_ai_node_path_queue;
   bool finished = false;
 
-  queue = g_array_append_vals(queue, &(ai_node_priority_t) {
-    .id = start,
-    .priority = 0
-  }, 1);
+  {
+    ai_node_priority_t *e = G_Ai_Node_AllocPathEntry();
+    e->id = start;
+    e->priority = 0;
+    gheap_push(queue, e->priority, e);
+  }
 
-  ai_node_t *start_node = &g_array_index(g_ai_nodes, ai_node_t, start);
+  ai_node_t *start_node = AI_NODE(g_ai_nodes, start);
   start_node->cost = 0;
-  g_hash_table_add(costs_started, start_node);
+  costs_started[start / 32] |= (uint32_t)1 << (start % 32);
+  visited++;
 
-  while (queue->len) {
-    
-    ai_node_priority_t current = g_array_index(queue, ai_node_priority_t, queue->len - 1);
-    queue = g_array_remove_index_fast(queue, queue->len - 1);
+  for (;;) {
+    ai_node_priority_t *current = (ai_node_priority_t *) gheap_pop(queue);
+    if (!current) {
+      break;
+    }
 
-    if (current.id == end) {
+    if (current->id == end) {
       finished = true;
       break;
     }
 
-    ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, current.id);
+    ai_node_t *node = AI_NODE(g_ai_nodes, current->id);
 
-    if (!node->links || !node->links->len) {
+    // Stale entry guard: if this entry's priority is worse than the node's
+    // best-known f-cost approximation (cost + 0 heuristic lower bound), the
+    // node has already been processed via a better path.
+    if (current->priority > node->cost + heuristic(current->id, end) + 0.0001f) {
+      continue;
+    }
+
+    if (!node->links || !node->links->count) {
       continue;
     }
 
@@ -1287,18 +1526,18 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
     const int32_t node_contents = gi.PointContents(node->position);
     const bool from_hazard = (node_contents & (CONTENTS_LAVA | CONTENTS_SLIME)) != 0;
 
-    for (guint i = 0; i < node->links->len; i++) {
-      const ai_link_t *link = &g_array_index(node->links, ai_link_t, i);
-      ai_node_t *link_node = &g_array_index(g_ai_nodes, ai_node_t, link->id);
+    for (uint32_t i = 0; i < node->links->count; i++) {
+      const ai_link_t *link = AI_LINK(node->links, i);
+      ai_node_t *link_node = AI_NODE(g_ai_nodes, link->id);
       const float drop = node->position.z - link_node->position.z;
       const int32_t link_contents = gi.PointContents(link_node->position);
       const bool to_hazard = (link_contents & (CONTENTS_LAVA | CONTENTS_SLIME)) != 0;
 
       // Check platform accessibility using the pre-collected list.
-      if (platforms) {
+      if (g_ai_platforms) {
         bool blocked = false;
-        for (guint p = 0; p < platforms->len; p++) {
-          const g_entity_t *plat = g_array_index(platforms, g_entity_t *, p);
+        for (uint32_t p = 0; p < g_ai_platforms->count; p++) {
+          const g_entity_t *plat = AI_PLATFORM(g_ai_platforms, p);
           if (link_node->position.x < plat->abs_bounds.mins.x || link_node->position.x > plat->abs_bounds.maxs.x ||
               link_node->position.y < plat->abs_bounds.mins.y || link_node->position.y > plat->abs_bounds.maxs.y) {
             continue;
@@ -1347,37 +1586,32 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
 
       const float new_cost = node->cost + link->cost + drop_penalty;
 
-      if (!g_hash_table_lookup(costs_started, link_node) || new_cost < link_node->cost) {
-
-        g_hash_table_add(costs_started, link_node);
+      ai_node_id_t link_index = G_Ai_Node_Index(link_node);
+      const bool found = (costs_started[link_index / 32] & ((uint32_t) 1u << (link_index % 32))) != 0;
+      if (!found) {
+        costs_started[link_index / 32] |= (uint32_t) 1u << (link_index % 32);
+        visited++;
+      }
+      if (!found || new_cost < link_node->cost) {
 
         link_node->cost = new_cost;
         const float priority = new_cost + heuristic(link->id, end);
 
-        if (!queue->len) {
-          queue = g_array_insert_vals(queue, 0, &(ai_node_priority_t) {
-            .id = link->id,
-            .priority = priority
-          }, 1);
-        } else {
-          for (gint x = queue->len - 1; ; x--) {
+        ai_node_priority_t *e = G_Ai_Node_AllocPathEntry();
+        if (!e) {
+          gi.Warn("A* open-set entry pool exhausted (capacity %zu)\n", heap_capacity);
+          break;
+        }
 
-            if (priority < g_array_index(queue, ai_node_priority_t, x).priority) {
-              queue = g_array_insert_vals(queue, x + 1, &(ai_node_priority_t) {
-                .id = link->id,
-                .priority = priority
-              }, 1);
-              break;
-            }
-
-            if (x == 0) {
-              queue = g_array_insert_vals(queue, 0, &(ai_node_priority_t) {
-                .id = link->id,
-                .priority = priority
-              }, 1);
-              break;
-            }
-          }
+        e->id = link->id;
+        e->priority = priority;
+        // If the heap is somehow full (large maps with many revisits),
+        // fall back to allocating a larger one is overkill; we simply
+        // log and stop expanding from this node. The capacity heuristic
+        // above (4 * N + 16) is generous for typical Quetoo maps.
+        if (!gheap_push(queue, priority, e)) {
+          gi.Warn("A* open-set heap exhausted (capacity %zu)\n", heap_capacity);
+          break;
         }
 
         link_node->came_from = G_Ai_Node_Index(node);
@@ -1385,22 +1619,21 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
     }
   }
 
-  GArray *return_path = NULL;
+  Vector *return_path = NULL;
 
   if (finished) {
-    G_Ai_Debug("Found path from %u -> %u with %u nodes visited\n", start, end, g_hash_table_size(costs_started));
+    G_Ai_Debug("Found path from %u -> %u with %u nodes visited\n", start, end, visited);
 
-    return_path = g_array_sized_new(false, false, sizeof(ai_node_id_t), g_hash_table_size(costs_started));
-
-    return_path = g_array_prepend_val(return_path, end);
+    return_path = $(alloc(Vector), initWithSize, sizeof(ai_node_id_t));
+    $(return_path, insertElementAtIndex, (void *) &end, 0);
 
     if (start != end) {
       ai_node_id_t from = end;
 
       for (;;) {
-        const ai_node_t *from_node = &g_array_index(g_ai_nodes, ai_node_t, from);
+        const ai_node_t *from_node = AI_NODE(g_ai_nodes, from);
         from = from_node->came_from;
-        return_path = g_array_prepend_val(return_path, from);
+        $(return_path, insertElementAtIndex, &from, 0);
 
         if (from == start) {
           break;
@@ -1408,9 +1641,9 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
       }
 
       if (length) {
-        for (guint i = 0; i < return_path->len - 1; i++) {
-          const ai_node_id_t a = g_array_index(return_path, ai_node_id_t, i);
-          const ai_node_id_t b = g_array_index(return_path, ai_node_id_t, i + 1);
+        for (uint32_t i = 0; i < return_path->count - 1; i++) {
+          const ai_node_id_t a = AI_NODE_ID(return_path, i);
+          const ai_node_id_t b = AI_NODE_ID(return_path, i + 1);
 
           *length += G_Ai_LinkCost(a, b);
         }
@@ -1420,12 +1653,7 @@ GArray *G_Ai_Node_FindPath(const g_client_t *cl, const ai_node_id_t start, const
     G_Ai_Debug("Couldn't find path from %u -> %u\n", start, end);
   }
 
-  g_array_free(queue, true);
-  g_hash_table_destroy(costs_started);
-  if (platforms) {
-    g_array_free(platforms, true);
-  }
-
+  free(costs_started);
   return return_path;
 }
 
@@ -1441,7 +1669,7 @@ void G_Ai_OffsetNodes_f(void) {
     const vec3_t node = G_Ai_Node_GetPosition(g_ai_player_roam.last_nodes[0]);
     const vec3_t player_position = g_ai_player_roam.position;
     translate = Vec3_Subtract(player_position, node);
-  } else {  
+  } else {
     const char *offset = gi.Argv(1);
 
     if (Parse_QuickPrimitive(offset, PARSER_DEFAULT, PARSE_DEFAULT, PARSE_FLOAT, &translate, 3) != 3) {
@@ -1449,10 +1677,12 @@ void G_Ai_OffsetNodes_f(void) {
     }
   }
 
-  for (guint i = 0; i < g_ai_nodes->len; i++) {
-    ai_node_t *node = &g_array_index(g_ai_nodes, ai_node_t, i);
+  for (uint32_t i = 0; i < g_ai_nodes->count; i++) {
+    ai_node_t *node = AI_NODE(g_ai_nodes, i);
     node->position = Vec3_Add(node->position, translate);
   }
+
+  G_Ai_Node_InvalidateSpatialIndex();
 }
 
 /**
@@ -1483,7 +1713,7 @@ bool G_Ai_DropItemLikeNode(g_entity_t *ent) {
   }
 
   // grab all the links of the node that brought us here
-  const GArray *src_links = G_Ai_Node_GetLinks(src_node);
+  const Vector *src_links = G_Ai_Node_GetLinks(src_node);
 
   const ai_node_id_t new_node = G_Ai_Node_Create(pos);
   const float dist = Vec3_Distance(G_Ai_Node_GetPosition(src_node), ent->s.origin);
@@ -1496,8 +1726,8 @@ bool G_Ai_DropItemLikeNode(g_entity_t *ent) {
   // to the item as well
   if (src_links) {
 
-    for (guint i = 0; i < src_links->len; i++) {
-      const ai_link_t *link = &g_array_index(src_links, ai_link_t, i);
+    for (uint32_t i = 0; i < src_links->count; i++) {
+      const ai_link_t *link = AI_LINK(src_links, i);
 
       // not bidirectional
       if (!G_Ai_Node_IsLinked(link->id, src_node)) {
@@ -1506,7 +1736,7 @@ bool G_Ai_DropItemLikeNode(g_entity_t *ent) {
 
       const vec3_t link_pos = G_Ai_Node_GetPosition(link->id);
 
-      // can't see 
+      // can't see
       if (gi.Trace(ent->s.origin, link_pos, Box3_Zero(), NULL, CONTENTS_MASK_SOLID).fraction < 1.0) {
         continue;
       }

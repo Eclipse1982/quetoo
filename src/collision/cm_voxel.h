@@ -19,19 +19,8 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
 
-layout (location = 0) in vec2 in_position;
-layout (location = 1) in vec2 in_texcoord;
+#pragma once
 
-out vertex_data {
-  vec2 texcoord;
-} vertex;
+#include "cm_types.h"
 
-/**
- * @brief
- */
-void main(void) {
-
-  gl_Position = vec4(in_position, 0.0, 1.0);
-
-  vertex.texcoord = in_texcoord;
-}
+const cm_voxel_t *Cm_VoxelForPoint(const vec3_t pos);

@@ -298,7 +298,6 @@ void G_Damage(const g_damage_t *dmg) {
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.invulnerability_protect,
         .entity = target,
-        .atten = SOUND_ATTEN_LINEAR
       }, MULTICAST_PHS);
       damage = 0;
       // knockback is intentionally preserved so rocket jumping still works
@@ -443,20 +442,19 @@ void G_Damage(const g_damage_t *dmg) {
         if (!attacker_ai || !target_ai) { // drop ai-on-ai frags
           g_frag_t frag = {
             .mod = (int32_t) mod,
-            .damage = damage_health,
             .time = (uint32_t) time(NULL),
             .attacker_ai = attacker_ai,
             .target_ai = target_ai,
           };
-          g_strlcpy(frag.level, g_level.name, sizeof(frag.level));
-          g_strlcpy(frag.attacker, attacker->client->persistent.net_name, sizeof(frag.attacker));
-          g_strlcpy(frag.attacker_guid, attacker->client->persistent.guid, sizeof(frag.attacker_guid));
-          g_strlcpy(frag.target, target->client->persistent.net_name, sizeof(frag.target));
-          g_strlcpy(frag.target_guid, target->client->persistent.guid, sizeof(frag.target_guid));
-          g_strlcpy(frag.weapon, G_WeaponNameForMod(mod), sizeof(frag.weapon));
+          q_strlcpy(frag.level, g_level.name, sizeof(frag.level));
+          q_strlcpy(frag.attacker, attacker->client->persistent.net_name, sizeof(frag.attacker));
+          q_strlcpy(frag.attacker_guid, attacker->client->persistent.guid, sizeof(frag.attacker_guid));
+          q_strlcpy(frag.target, target->client->persistent.net_name, sizeof(frag.target));
+          q_strlcpy(frag.target_guid, target->client->persistent.guid, sizeof(frag.target_guid));
+          q_strlcpy(frag.weapon, G_WeaponNameForMod(mod), sizeof(frag.weapon));
 
           if (frag.attacker_guid[0] && frag.target_guid[0]) {
-            g_array_append_val(g_level.frags, frag);
+            $(g_level.frags, addElement, &frag);
           }
         }
       }
@@ -471,8 +469,11 @@ void G_Damage(const g_damage_t *dmg) {
     }
   }
 
-  // if the target was already dead, we're done
+  // if the target was already dead, invoke pain (if any) and we're done
   if (was_dead) {
+    if (damage_health && target->Pain) {
+      target->Pain(target, attacker, damage_health, knockback);
+    }
     return;
   }
 

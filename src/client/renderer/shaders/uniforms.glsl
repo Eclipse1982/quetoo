@@ -122,6 +122,11 @@ layout (std140) uniform uniforms_block {
   float modulate;
 
   /**
+   * @Brief The additive modulate scalar for mesh entities.
+   */
+  float modulate_mesh;
+
+  /**
    * @brief The saturation scalar.
    */
   float saturation;
@@ -130,6 +135,11 @@ layout (std140) uniform uniforms_block {
    * @brief The caustics scalar.
    */
   float caustics;
+
+  /**
+   * @brief The ambient occlusion scalar (0 = disabled, 1 = full).
+   */
+  float ambient_occlusion;
 
   /**
    * @brief Distance threshold for switching to vertex lighting.
@@ -201,8 +211,11 @@ layout (std140) uniform lights_block {
 
 /**
  * @brief The -1 terminated array of active light indexes for the current render operation.
+ * @details Sized to MAX_DYNAMIC_LIGHTS rather than MAX_LIGHTS because all consumers only
+ * iterate the first MAX_DYNAMIC_LIGHTS entries, and a larger default-block uniform array
+ * exceeds the vertex program parameter limits of older GL drivers (#842).
  */
-uniform int active_lights[MAX_LIGHTS];
+uniform int active_lights[MAX_DYNAMIC_LIGHTS];
 
 /**
  * @brief The diffusemap texture, for non-material passes such as sprites.
@@ -233,7 +246,8 @@ uniform sampler2D texture_warp;
 /**
  * @brief The voxel textures.
  */
-uniform sampler3D texture_voxel_data;
+uniform sampler3D texture_voxel_caustics;
+uniform sampler3D texture_voxel_occlusion;
 uniform isampler3D texture_voxel_light_data;
 uniform isamplerBuffer texture_voxel_light_indices;
 
@@ -251,4 +265,5 @@ uniform sampler2DArrayShadow texture_shadow_atlas;
  * @brief The framebuffer attachment textures.
  */
 uniform sampler2D texture_color_attachment;
+uniform sampler2D texture_post_attachment;
 uniform sampler2D texture_depth_attachment_copy;

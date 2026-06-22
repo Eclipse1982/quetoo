@@ -96,12 +96,13 @@ static void G_CheckWater(g_entity_t *ent) {
 
     if (!(ent->sv_flags & SVF_NO_CLIENT)) {
       const int8_t pitch = ent->water_type & (CONTENTS_LAVA | CONTENTS_SLIME) ? -32 : 0;
+      const float gain = Clampf(sqrtf(ent->mass / 200.f), 0.f, 1.f);
 
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.water_in,
         .origin = &pos,
-        .atten = SOUND_ATTEN_CUBIC,
-        .pitch = pitch
+        .pitch = pitch,
+        .gain = gain
       }, MULTICAST_PHS);
 
       if (ent->move_type != MOVE_TYPE_NO_CLIP) {
@@ -117,12 +118,13 @@ static void G_CheckWater(g_entity_t *ent) {
 
     if (!(ent->sv_flags & SVF_NO_CLIENT)) {
       const int8_t pitch = old_water_type & (CONTENTS_LAVA | CONTENTS_SLIME) ? -32 : 0;
+      const float gain = Clampf(sqrtf(ent->mass / 200.f), 0.f, 1.f);
 
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.water_out,
         .origin = &pos,
-        .atten = SOUND_ATTEN_CUBIC,
-        .pitch = pitch
+        .pitch = pitch,
+        .gain = gain
       }, MULTICAST_PHS);
 
       if (ent->move_type != MOVE_TYPE_NO_CLIP) {
@@ -474,6 +476,10 @@ static void G_Physics_Push_Impact(g_entity_t *ent) {
  */
 static void G_Physics_Push_Revert(const g_push_t *p) {
 
+  if (!p->ent->in_use) {
+    return;
+  }
+
   p->ent->s.origin = p->origin;
   p->ent->s.angles = p->angles;
 
@@ -534,6 +540,14 @@ static g_entity_t *G_Physics_Push_Translate(g_entity_t *ent, const vec3_t move) 
     g_entity_t *other = ents[i];
 
     if (other->solid == SOLID_BSP) {
+      continue;
+    }
+
+    // Dead entities are not pushed; if the mover has moved into one, obliterate it.
+    if (other->solid == SOLID_DEAD) {
+      if (!G_GoodPosition(other) && ent->Blocked) {
+        ent->Blocked(ent, other);
+      }
       continue;
     }
 
@@ -755,6 +769,14 @@ static g_entity_t *G_Physics_Push_Rotate(g_entity_t *self, const vec3_t amove) {
       continue;
     }
 
+    // Dead entities are not pushed; if the mover has moved into one, obliterate it.
+    if (ent->solid == SOLID_DEAD) {
+      if (!G_GoodPosition(ent) && self->Blocked) {
+        self->Blocked(self, ent);
+      }
+      continue;
+    }
+
     if (ent->move_type < MOVE_TYPE_WALK) {
       continue;
     }
@@ -816,7 +838,7 @@ static g_entity_t *G_Physics_Push_Rotate(g_entity_t *self, const vec3_t amove) {
       }
 
       if (k == total_movements) {
-        gi.Warn("%s rotated %s, but couldn't fit; %f was remaining\n", etos(self), etos(ent), remaining_move);
+        G_Debug("%s rotated %s, rotational fit failed; %f remaining, trying positional correction\n", etos(self), etos(ent), remaining_move);
       }
 
       // clip rest of the movement.
@@ -841,6 +863,24 @@ static g_entity_t *G_Physics_Push_Rotate(g_entity_t *self, const vec3_t amove) {
         if (G_CorrectPosition(ent)) {
           continue;
         }
+      }
+
+      G_Debug("%s rotated %s, but couldn't fit after positional correction; %f was remaining\n", etos(self), etos(ent), remaining_move);
+
+      // Entity is completely stuck inside the pusher; apply lethal crush damage
+      // immediately rather than waiting for the throttled G_MoveType_Push_Blocked path.
+      if (ent->take_damage) {
+        G_Damage(&(g_damage_t) {
+          .target = ent,
+          .inflictor = self,
+          .attacker = self,
+          .dir = Vec3_Zero(),
+          .point = ent->s.origin,
+          .normal = Vec3_Zero(),
+          .damage = 999,
+          .knockback = 0,
+          .mod = MOD_CRUSH
+        });
       }
     }
 

@@ -53,9 +53,9 @@ struct JoinServerViewController {
   JoinServerViewControllerInterface *interface;
 
   /**
-   * @brief A copy of the client's servers list, for sorting, etc.
+   * @brief A copy of the client's servers list, for sorting, filtering, etc.
    */
-  GList *servers;
+  List *servers;
 
   /**
    * @brief The servers TableView.

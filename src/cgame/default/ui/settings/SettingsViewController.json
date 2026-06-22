@@ -51,6 +51,18 @@
                           "class": "Input",
                           "label": {
                             "text": {
+                              "text": "Fullscreen resolution"
+                            }
+                          },
+                          "control": {
+                            "class": "Select",
+                            "identifier": "resolution"
+                          }
+                        },
+                        {
+                          "class": "Input",
+                          "label": {
+                            "text": {
                               "text": "Render scale"
                             }
                           },
@@ -59,7 +71,7 @@
                             "var": "r_framebuffer_scale",
                             "min": 0.25,
                             "max": 2.0,
-                            "step": 0.25
+                            "step": 0.05
                           }
                         },
                         {
@@ -74,7 +86,7 @@
                             "var": "r_draw_scale",
                             "min": 0.5,
                             "max": 3.0,
-                            "step": 0.25
+                            "step": 0.1
                           }
                         },
                         {
@@ -155,6 +167,33 @@
                           "class": "Input",
                           "label": {
                             "text": {
+                              "text": "Antialiasing"
+                            }
+                          },
+                          "control": {
+                            "class": "CvarSelect",
+                            "identifier": "antialias",
+                            "var": "r_antialias"
+                          }
+                        },
+                        {
+                          "class": "Input",
+                          "label": {
+                            "text": {
+                              "text": "Ambient occlusion"
+                            }
+                          },
+                          "control": {
+                            "class": "CvarSlider",
+                            "var": "r_ambient_occlusion",
+                            "min": 0.0,
+                            "max": 1.0
+                          }
+                        },
+                        {
+                          "class": "Input",
+                          "label": {
+                            "text": {
                               "text": "Brightness"
                             }
                           },
@@ -163,6 +202,20 @@
                             "var": "r_modulate",
                             "min": 0.1,
                             "max": 2.0
+                          }
+                        },
+                        {
+                          "class": "Input",
+                          "label": {
+                            "text": {
+                              "text": "Entity brightness"
+                            }
+                          },
+                          "control": {
+                            "class": "CvarSlider",
+                            "var": "r_modulate_mesh",
+                            "min": 1.0,
+                            "max": 8.0
                           }
                         },
                         {
@@ -280,6 +333,18 @@
                           "control": {
                             "class": "CvarCheckbox",
                             "var": "s_effects"
+                          }
+                        },
+                        {
+                          "class": "Input",
+                          "label": {
+                            "text": {
+                              "text": "HRTF (headphones)"
+                            }
+                          },
+                          "control": {
+                            "class": "CvarCheckbox",
+                            "var": "s_hrtf"
                           }
                         }
                       ]

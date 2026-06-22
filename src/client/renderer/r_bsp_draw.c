@@ -39,7 +39,8 @@ static struct {
   GLint texture_stage_next;
   GLint texture_warp;
 
-  GLint texture_voxel_data;
+  GLint texture_voxel_caustics;
+  GLint texture_voxel_occlusion;
 
   GLint texture_sky;
 
@@ -73,6 +74,7 @@ static struct {
     GLint dirtmap;
     GLint warp;
     GLint lighting;
+    GLint emissive;
     GLint lerp;
   } stage;
 
@@ -225,6 +227,10 @@ static void R_DrawBspDrawElementsMaterialStage(const r_view_t *view,
 
   if (stage->cm->flags & STAGE_LIGHTING) {
     glUniform1f(r_bsp_program.stage.lighting, stage->cm->lighting.intensity);
+  }
+
+  if (stage->cm->flags & STAGE_EMISSIVE) {
+    glUniform1f(r_bsp_program.stage.emissive, stage->cm->emissive);
   }
 
   glBlendFunc(stage->cm->blend.src, stage->cm->blend.dest);
@@ -587,7 +593,8 @@ void R_InitBspProgram(void) {
   r_bsp_program.texture_stage_next = glGetUniformLocation(r_bsp_program.name, "texture_stage_next");
   r_bsp_program.texture_warp = glGetUniformLocation(r_bsp_program.name, "texture_warp");
 
-  r_bsp_program.texture_voxel_data = glGetUniformLocation(r_bsp_program.name, "texture_voxel_data");
+  r_bsp_program.texture_voxel_caustics = glGetUniformLocation(r_bsp_program.name, "texture_voxel_caustics");
+  r_bsp_program.texture_voxel_occlusion = glGetUniformLocation(r_bsp_program.name, "texture_voxel_occlusion");
 
   r_bsp_program.texture_sky = glGetUniformLocation(r_bsp_program.name, "texture_sky");
 
@@ -617,6 +624,7 @@ void R_InitBspProgram(void) {
   r_bsp_program.stage.dirtmap = glGetUniformLocation(r_bsp_program.name, "stage.dirtmap");
   r_bsp_program.stage.warp = glGetUniformLocation(r_bsp_program.name, "stage.warp");
   r_bsp_program.stage.lighting = glGetUniformLocation(r_bsp_program.name, "stage.lighting");
+  r_bsp_program.stage.emissive = glGetUniformLocation(r_bsp_program.name, "stage.emissive");
   r_bsp_program.stage.lerp = glGetUniformLocation(r_bsp_program.name, "stage.lerp");
 
   glUniform1i(r_bsp_program.texture_material, TEXTURE_MATERIAL);
@@ -624,7 +632,8 @@ void R_InitBspProgram(void) {
   glUniform1i(r_bsp_program.texture_stage_next, TEXTURE_STAGE_NEXT);
   glUniform1i(r_bsp_program.texture_warp, TEXTURE_WARP);
 
-  glUniform1i(r_bsp_program.texture_voxel_data, TEXTURE_VOXEL_DATA);
+  glUniform1i(r_bsp_program.texture_voxel_caustics, TEXTURE_VOXEL_CAUSTICS);
+  glUniform1i(r_bsp_program.texture_voxel_occlusion, TEXTURE_VOXEL_OCCLUSION);
 
   glUniform1i(r_bsp_program.texture_sky, TEXTURE_SKY);
 

@@ -53,9 +53,9 @@ struct HomeViewController {
   HomeViewControllerInterface *interface;
 
   /**
-   * @brief The message of the day / version status label.
+   * @brief TabViewController to contain tabs.
    */
-  Label *motd;
+  TabViewController *tabViewController;
 };
 
 /**

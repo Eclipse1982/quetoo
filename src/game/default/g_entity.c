@@ -106,6 +106,12 @@ static const g_entity_class_t g_entity_classes[] = {
   { "misc_weather", G_FreeEntity },
 };
 
+static const cm_entity_t *g_map;
+
+static const cm_entity_t *G_MapValue(const char *key) {
+  return g_map ? gi.EntityValue(g_map, key) : NULL;
+}
+
 /**
  * @brief Populates common entity fields and then dispatches the class initializer.
  */
@@ -157,7 +163,7 @@ static void G_SpawnEntity(cm_entity_t *def) {
   for (size_t i = 0; i < lengthof(g_entity_classes); i++) {
     const g_entity_class_t *clazz = g_entity_classes + i;
 
-    if (!g_strcmp0(clazz->classname, ent->classname)) {
+    if (!q_strcmp(clazz->classname, ent->classname)) {
       clazz->Init(ent);
       return;
     }
@@ -208,7 +214,7 @@ static void G_InitEntityTeams(void) {
         continue;
       }
 
-      if (!g_strcmp0(ent->team, e->team)) {
+      if (!q_strcmp(ent->team, e->team)) {
 
         e->team_master = ent;
         e->flags |= FL_TEAM_SLAVE;
@@ -237,6 +243,7 @@ static void G_InitMedia(void) {
 
   // precache player sounds; clients will load these when a new player model gets loaded.
   gi.SoundIndex("*death_1");
+  gi.SoundIndex("*death_2");
   gi.SoundIndex("*drown_1");
   gi.SoundIndex("*fall_1");
   gi.SoundIndex("*fall_2");
@@ -263,8 +270,10 @@ static void G_InitMedia(void) {
   g_media.models.fireball = gi.ModelIndex("models/fireball/tris");
   g_media.sounds.bfg_hit = gi.SoundIndex("weapons/bfg/hit");
   g_media.sounds.bfg_prime = gi.SoundIndex("weapons/bfg/prime");
-  g_media.sounds.death = gi.SoundIndex("*death_1");
+  g_media.sounds.death[0] = gi.SoundIndex("*death_1");
+  g_media.sounds.death[1] = gi.SoundIndex("*death_2");
   g_media.sounds.gasp = gi.SoundIndex("*gasp_1");
+  g_media.sounds.gurp = gi.SoundIndex("*gurp_1");
   g_media.sounds.pain[0] = gi.SoundIndex("*pain25_1");
   g_media.sounds.pain[1] = gi.SoundIndex("*pain50_1");
   g_media.sounds.pain[2] = gi.SoundIndex("*pain75_1");
@@ -335,26 +344,31 @@ static void G_InitMedia(void) {
 }
 
 /**
+ * @brief Sort flag for G_CreateTeamSpawnPoints_SortFunc (no user_data in Objectively Vector sort).
+ */
+static g_entity_t *g_team_spawn_sort_flag;
+
+/**
  * @brief Sorts the spawns so that the furthest from the flag are at the beginning.
  */
-static int32_t G_CreateTeamSpawnPoints_CompareFunc(gconstpointer a, gconstpointer b, gpointer user_data) {
+static Order G_CreateTeamSpawnPoints_SortFunc(const ident a, const ident b) {
 
-  g_entity_t *flag = (g_entity_t *) user_data;
-  
-  const g_entity_t *ap = (const g_entity_t *) a;
-  const g_entity_t *bp = (const g_entity_t *) b;
+  g_entity_t *flag = g_team_spawn_sort_flag;
 
-  const int32_t a_dist = Vec3_DistanceSquared(flag->s.origin, ap->s.origin);
-  const int32_t b_dist = Vec3_DistanceSquared(flag->s.origin, bp->s.origin);
+  const g_entity_t *ap = *(const g_entity_t * const *) a;
+  const g_entity_t *bp = *(const g_entity_t * const *) b;
 
-  return SignOf(b_dist - a_dist);
+  const float a_dist = Vec3_DistanceSquared(flag->s.origin, ap->s.origin);
+  const float b_dist = Vec3_DistanceSquared(flag->s.origin, bp->s.origin);
+
+  return b_dist > a_dist ? OrderAscending : (b_dist < a_dist ? OrderDescending : OrderSame);
 }
 
 /**
  * @brief Creates team spawns if the map doesn't have one. Also creates flags, although
  * chances are they will be in crap positions.
  */
-static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns, GSList **team_blue_spawns) {
+static void G_CreateTeamSpawnPoints(Vector **dm_spawns, Vector **team_red_spawns, Vector **team_blue_spawns) {
 
   // find our flags
   g_entity_t *red_flag, *blue_flag;
@@ -368,21 +382,22 @@ static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns
   } else if (!red_flag) {
     // no flag in map, so let's make one by repurposing the furthest spawn points
 
-    if (g_slist_length(*dm_spawns) < 4) {
+    if (!*dm_spawns || (*dm_spawns)->count < 4) {
       return; // not enough points to make a flag
     }
 
     float furthest_dist = 0;
 
-    for (GSList *pa = *dm_spawns; pa; pa = pa->next) {
-      for (GSList *pb = *dm_spawns; pb; pb = pb->next) {
+    for (uint32_t _a = 0; *dm_spawns && _a < (*dm_spawns)->count; _a++) {
+      Vector *_dms = *dm_spawns;
+      for (uint32_t _b = 0; _b < _dms->count; _b++) {
 
-        if (pa == pb) {
+        if (_a == _b) {
           continue;
         }
         
-        g_entity_t *pae = (g_entity_t *) pa->data;
-        g_entity_t *pab = (g_entity_t *) pb->data;
+        g_entity_t *pae = VectorValue(_dms, g_entity_t *, _a);
+        g_entity_t *pab = VectorValue(_dms, g_entity_t *, _b);
 
         if ((reused_spawns[0] == pae && reused_spawns[1] == pab) ||
           (reused_spawns[0] == pab && reused_spawns[1] == pae)) {
@@ -423,9 +438,9 @@ static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns
     g_team_blue->flag_entity = blue_flag;
   }
 
-  for (GSList *point = *dm_spawns; point; point = point->next) {
-
-    g_entity_t *p = (g_entity_t *) point->data;
+  for (uint32_t _i = 0; *dm_spawns && _i < (*dm_spawns)->count; _i++) {
+    Vector *_dms = *dm_spawns;
+    g_entity_t *p = VectorValue(_dms, g_entity_t *, _i);
 
     if (p == reused_spawns[0] || p == reused_spawns[1]) {
       continue;
@@ -435,25 +450,32 @@ static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns
     const float dist_to_blue = Vec3_DistanceSquared(blue_flag->s.origin, p->s.origin);
 
     if (dist_to_red < dist_to_blue) {
-      *team_red_spawns = g_slist_prepend(*team_red_spawns, p);
+      if (!*team_red_spawns) { *team_red_spawns = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+      $(*team_red_spawns, addElement, &p);
     } else {
-      *team_blue_spawns = g_slist_prepend(*team_blue_spawns, p);
+      if (!*team_blue_spawns) { *team_blue_spawns = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+      $(*team_blue_spawns, addElement, &p);
     }
   }
 
-  if (g_slist_length(*team_red_spawns) == g_slist_length(*team_blue_spawns)) {
+  const uint32_t num_red = *team_red_spawns ? (uint32_t) (*team_red_spawns)->count : 0;
+  const uint32_t num_blue = *team_blue_spawns ? (uint32_t) (*team_blue_spawns)->count : 0;
+
+  if (num_red == num_blue) {
     return; // best case scenario
   }
   
   // unmatched spawns, we need to move some
-  *team_red_spawns = g_slist_sort_with_data(*team_red_spawns, G_CreateTeamSpawnPoints_CompareFunc, red_flag);
-  *team_blue_spawns = g_slist_sort_with_data(*team_blue_spawns, G_CreateTeamSpawnPoints_CompareFunc, blue_flag);
+  g_team_spawn_sort_flag = red_flag;
+  if (*team_red_spawns) { $(*team_red_spawns, sort, G_CreateTeamSpawnPoints_SortFunc); }
+  g_team_spawn_sort_flag = blue_flag;
+  if (*team_blue_spawns) { $(*team_blue_spawns, sort, G_CreateTeamSpawnPoints_SortFunc); }
     
-  int32_t num_red_spawns = (int32_t) g_slist_length(*team_red_spawns);
-  int32_t num_blue_spawns = (int32_t) g_slist_length(*team_blue_spawns);
+  int32_t num_red_spawns = (int32_t) num_red;
+  int32_t num_blue_spawns = (int32_t) num_blue;
   int32_t diff = abs(num_red_spawns - num_blue_spawns);
 
-  GSList **from, **to;
+  Vector **from, **to;
 
   if (num_red_spawns > num_blue_spawns) {
     from = team_red_spawns;
@@ -465,20 +487,22 @@ static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns
 
   // odd number of points, make one neutral
   if (diff & 1) {
-    g_entity_t *point = (g_entity_t *) ((*from)->data);
-
-    *to = g_slist_prepend(*to, point);
+    Vector *_from = *from;
+    g_entity_t *point = VectorValue(_from, g_entity_t *, 0);
+    if (!*to) { *to = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+    $(*to, addElement, &point);
   }
 
   int32_t num_move = diff - 1;
   
   // move spawns to the other team
   while (num_move) {
+    Vector *_from = *from;
+    g_entity_t *point = VectorValue(_from, g_entity_t *, 0);
 
-    g_entity_t *point = (g_entity_t *) ((*from)->data);
-
-    *from = g_slist_remove(*from, point);
-    *to = g_slist_prepend(*to, point);
+    $(*from, removeElementAtIndex, 0);
+    if (!*to) { *to = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+    $(*to, addElement, &point);
 
     num_move--;
   }
@@ -490,18 +514,20 @@ static void G_CreateTeamSpawnPoints(GSList **dm_spawns, GSList **team_red_spawns
 static void G_InitSpawnPoints(void) {
 
   // first, set up all of the deathmatch points
-  GSList *dm_spawns = NULL;
+  Vector *dm_spawns = NULL;
   g_entity_t *spot = NULL;
 
   while ((spot = G_Find(spot, EOFS(classname), "info_player_deathmatch")) != NULL) {
-    dm_spawns = g_slist_prepend(dm_spawns, spot);
+    if (!dm_spawns) { dm_spawns = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+    $(dm_spawns, addElement, &spot);
   }
 
   if (!dm_spawns) {
     spot = NULL;
 
     while ((spot = G_Find(spot, EOFS(classname), "info_player_start")) != NULL) {
-      dm_spawns = g_slist_prepend(dm_spawns, spot);
+      if (!dm_spawns) { dm_spawns = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+      $(dm_spawns, addElement, &spot);
     }
   }
   
@@ -511,7 +537,7 @@ static void G_InitSpawnPoints(void) {
     g_team_list[t].flag_entity = G_Find(NULL, EOFS(classname), g_team_list[t].flag);
   }
 
-  GSList *team_spawns[MAX_TEAMS];
+  Vector *team_spawns[MAX_TEAMS];
 
   memset(team_spawns, 0, sizeof(team_spawns));
 
@@ -519,7 +545,8 @@ static void G_InitSpawnPoints(void) {
 
   while ((spot = G_Find(spot, EOFS(classname), "info_player_team_any")) != NULL) {
     for (int32_t t = 0; t < MAX_TEAMS; t++) {
-      team_spawns[t] = g_slist_prepend(team_spawns[t], spot);
+      if (!team_spawns[t]) { team_spawns[t] = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+      $(team_spawns[t], addElement, &spot);
     }
   }
 
@@ -528,25 +555,27 @@ static void G_InitSpawnPoints(void) {
     g_team_t *team = &g_team_list[t];
 
     while ((spot = G_Find(spot, EOFS(classname), team->spawn)) != NULL) {
-      team_spawns[t] = g_slist_prepend(team_spawns[t], spot);
+      if (!team_spawns[t]) { team_spawns[t] = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+      $(team_spawns[t], addElement, &spot);
     }
 
-    team->spawn_points.count = g_slist_length(team_spawns[t]);
+    team->spawn_points.count = team_spawns[t] ? (int32_t) team_spawns[t]->count : 0;
   }
 
-  g_level.spawn_points.count = g_slist_length(dm_spawns);
-
-  GSList *point = NULL;
+  g_level.spawn_points.count = dm_spawns ? (int32_t) dm_spawns->count : 0;
 
   // in the odd case that the map only has team spawns, we'll use them
   if (!g_level.spawn_points.count) {
     for (int32_t t = 0; t < MAX_TEAMS; t++) {
-      for (point = team_spawns[t]; point; point = point->next) {
-        dm_spawns = g_slist_prepend(dm_spawns, (g_entity_t *) point->data);
+      if (!team_spawns[t]) { continue; }
+      for (uint32_t i = 0; i < team_spawns[t]->count; i++) {
+        g_entity_t *p = VectorValue(team_spawns[t], g_entity_t *, i);
+        if (!dm_spawns) { dm_spawns = $(alloc(Vector), initWithSize, sizeof(g_entity_t *)); }
+        $(dm_spawns, addElement, &p);
       }
     }
     
-    g_level.spawn_points.count = g_slist_length(dm_spawns);
+    g_level.spawn_points.count = dm_spawns ? (int32_t) dm_spawns->count : 0;
 
     if (!g_level.spawn_points.count) {
       gi.Error("Map has no spawn points\n");
@@ -560,32 +589,30 @@ static void G_InitSpawnPoints(void) {
 
     // re-calculate final values since the above may change them
     for (int32_t t = 0; t < MAX_TEAMS; t++) {
-      g_team_list[t].spawn_points.count = g_slist_length(team_spawns[t]);
+      g_team_list[t].spawn_points.count = team_spawns[t] ? (int32_t) team_spawns[t]->count : 0;
     }
 
-    g_level.spawn_points.count = g_slist_length(dm_spawns);
+    g_level.spawn_points.count = dm_spawns ? (int32_t) dm_spawns->count : 0;
   }
 
   // copy all the data in!
-  size_t i;
-
   for (int32_t t = 0; t < MAX_TEAMS; t++) {
     g_team_list[t].spawn_points.spots = gi.Malloc(sizeof(g_entity_t *) * g_team_list[t].spawn_points.count, MEM_TAG_GAME_LEVEL);
   
-    for (i = 0, point = team_spawns[t]; point; point = point->next, i++) {
-      g_team_list[t].spawn_points.spots[i] = (g_entity_t *) point->data;
+    for (int32_t i = 0; team_spawns[t] && i < (int32_t) team_spawns[t]->count; i++) {
+      g_team_list[t].spawn_points.spots[i] = VectorValue(team_spawns[t], g_entity_t *, i);
     }
   
-    g_slist_free(team_spawns[t]);
+    if (team_spawns[t]) { release(team_spawns[t]); }
   }
   
   g_level.spawn_points.spots = gi.Malloc(sizeof(g_entity_t *) * g_level.spawn_points.count, MEM_TAG_GAME_LEVEL);
 
-  for (i = 0, point = dm_spawns; point; point = point->next, i++) {
-    g_level.spawn_points.spots[i] = (g_entity_t *) point->data;
+  for (int32_t i = 0; dm_spawns && i < (int32_t) dm_spawns->count; i++) {
+    g_level.spawn_points.spots[i] = VectorValue(dm_spawns, g_entity_t *, i);
   }
 
-  g_slist_free(dm_spawns);
+  if (dm_spawns) { release(dm_spawns); }
 
   G_InitNumTeams();
 }
@@ -639,7 +666,7 @@ void G_SpawnTechs(void) {
 /**
  * @brief Spawns game entities from the BSP entity definition lump.
  */
-void G_SpawnEntities(const char *name, cm_entity_t *const *entities, size_t num_entities) {
+void G_SpawnEntities(const char *name, const cm_entity_t *props, cm_entity_t *const *entities, size_t num_entities) {
 
   // Drop bots, they will reconnect via G_Ai_Frame
   G_ForEachClient(cl, {
@@ -652,8 +679,10 @@ void G_SpawnEntities(const char *name, cm_entity_t *const *entities, size_t num_
 
   memset(&g_level, 0, sizeof(g_level));
 
-  g_level.frags    = g_array_new(false, false, sizeof(g_frag_t));
-  g_level.captures = g_array_new(false, false, sizeof(g_capture_t));
+  q_strlcpy(g_level.name, name, sizeof(g_level.name));
+
+  g_level.frags    = $(alloc(Vector), initWithSize, sizeof(g_frag_t));
+  g_level.captures = $(alloc(Vector), initWithSize, sizeof(g_capture_t));
 
   // Clear real client entity pointers before freeing entities to prevent dangling references
   G_ForEachClient(cl, {
@@ -668,7 +697,7 @@ void G_SpawnEntities(const char *name, cm_entity_t *const *entities, size_t num_
     G_FreeEntity(ge.entities[i]);
   }
 
-  g_strlcpy(g_level.name, name, sizeof(g_level.name));
+  g_map = props;
 
   G_InitMedia();
 
@@ -695,26 +724,28 @@ void G_SpawnEntities(const char *name, cm_entity_t *const *entities, size_t num_
   G_ResetItems();
 
   G_Ai_Load();
+
+  g_map = NULL;
 }
 
 /**
  * @brief CompareFunc to shuffle tracks.
  */
-gint G_worldspawn_MusicShuffle(gconstpointer a, gconstpointer b) {
-  return RandomRangei(-1, 2);
+int32_t G_worldspawn_MusicShuffle(const ident a, const ident b) {
+  return (Order) RandomRangei(-1, 2);
 }
 
 /**
  * @brief `Fs_Enumerator` to collect music track names.
  */
 static void G_worldspawn_EnumerateMusic(const char *path, void *data) {
-  GArray *tracks = (GArray *) data;
+  Vector *tracks = (Vector *) data;
   char name[MAX_QPATH];
   StripExtension(Basename(path), name);
-  if (g_strcmp0(name, "gtdstudio-explore") == 0) {
+  if (q_strcmp(name, "gtdstudio-explore") == 0) {
     return;
   }
-  g_array_append_val(tracks, name);
+  $(tracks, addElement, name);
 }
 
 /**
@@ -724,20 +755,20 @@ static void G_worldspawn_Music(void) {
 
   if (*g_level.music == '\0') {
 
-    GArray *tracks = g_array_new(0, 0, MAX_QPATH);
+    Vector *tracks = $(alloc(Vector), initWithSize, MAX_QPATH);
     gi.EnumerateFiles("music/*.ogg", G_worldspawn_EnumerateMusic, tracks);
-    g_array_sort(tracks, G_worldspawn_MusicShuffle);
+    $(tracks, sort, G_worldspawn_MusicShuffle);
 
-    for (int32_t i = 0; i < MIN(MAX_MUSICS, (int32_t) tracks->len); i++) {
-      gi.SetConfigString(CS_MUSICS + i, &g_array_index(tracks, char, i * MAX_QPATH));
+    for (int32_t i = 0; i < (int32_t) Mini(MAX_MUSICS, (int32_t) tracks->count); i++) {
+      gi.SetConfigString(CS_MUSICS + i, (char *) tracks->elements + (size_t) i * MAX_QPATH);
     }
 
-    g_array_free(tracks, 1);
+    release(tracks);
     return;
   }
 
   char buf[MAX_STRING_CHARS];
-  g_strlcpy(buf, g_level.music, sizeof(buf));
+  q_strlcpy(buf, g_level.music, sizeof(buf));
 
   int32_t i = 0;
   char *t = strtok(buf, ",");
@@ -752,8 +783,12 @@ static void G_worldspawn_Music(void) {
       break;
     }
 
+    while (isspace((unsigned char) *t)) { t++; }
+    char *_end = t + q_strlen(t) - 1;
+    while (_end >= t && isspace((unsigned char) *_end)) { *_end-- = '\0'; }
+
     if (*t != '\0') {
-      gi.SetConfigString(CS_MUSICS + i++, g_strstrip(t));
+      gi.SetConfigString(CS_MUSICS + i++, t);
     }
 
     t = strtok(NULL, ",");
@@ -794,19 +829,20 @@ static void G_worldspawn(g_entity_t *ent) {
 
   ent->s.bounds = ent->bounds;
 
-  const g_map_list_map_t *map = G_MapList_Find(NULL, g_level.name);
-
   if (ent->message && *ent->message) {
-    g_strlcpy(g_level.title, ent->message, sizeof(g_level.title));
+    q_strlcpy(g_level.message, ent->message, sizeof(g_level.message));
   } else {
-    g_strlcpy(g_level.title, g_level.name, sizeof(g_level.title));
+    q_strlcpy(g_level.message, g_level.name, sizeof(g_level.message));
   }
 
-  gi.SetConfigString(CS_NAME, g_level.title);
+  gi.SetConfigString(CS_MESSAGE, g_level.message);
   gi.SetConfigString(CS_MAX_CLIENTS, va("%d", sv_max_clients->integer));
 
-  if (map && map->gravity > 0) { // prefer maps.lst gravity
-    g_level.gravity = map->gravity;
+  const cm_entity_t *gravity_map = G_MapValue("gravity");
+  if (q_strcmp(g_gravity->string, g_gravity->default_string)) { // prefer an explicit g_gravity override
+    g_level.gravity = g_gravity->integer;
+  } else if (gravity_map && (gravity_map->parsed & ENTITY_INTEGER) && gravity_map->integer > 0) { // then map metadata gravity
+    g_level.gravity = gravity_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *gravity = gi.EntityValue(ent->def, "gravity");
     if (gravity->parsed & ENTITY_INTEGER) {
@@ -816,10 +852,15 @@ static void G_worldspawn(g_entity_t *ent) {
     }
   }
 
-  if (g_strcmp0(g_gameplay->string, "default")) { // perfer g_gameplay
+  // clear the flag the cvar carried from creation so the first G_CheckRules frame
+  // can't overwrite the resolved value with g_gravity's default (runtime changes still apply)
+  g_gravity->modified = false;
+
+  const cm_entity_t *gameplay_map = G_MapValue("gameplay");
+  if (q_strcmp(g_gameplay->string, "default")) { // prefer g_gameplay
     g_level.gameplay = G_GameplayByName(g_gameplay->string);
-  } else if (map && map->gameplay > -1) { // then maps.lst gameplay
-    g_level.gameplay = map->gameplay;
+  } else if (gameplay_map && (gameplay_map->parsed & ENTITY_INTEGER) && gameplay_map->integer > -1) { // then map metadata gameplay
+    g_level.gameplay = gameplay_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *gameplay = gi.EntityValue(ent->def, "gameplay");
     if (*gameplay->string) {
@@ -832,7 +873,7 @@ static void G_worldspawn(g_entity_t *ent) {
   gi.SetConfigString(CS_GAMEPLAY, va("%d", g_level.gameplay));
 
   const cm_entity_t *items = gi.EntityValue(ent->def, "items");
-  if (g_ascii_strcasecmp(items->string, "quake") == 0) {
+  if (q_strcasecmp(items->string, "quake") == 0) {
     g_level.items = ITEMS_QUAKE;
   } else {
     g_level.items = ITEMS_DEFAULT;
@@ -840,8 +881,9 @@ static void G_worldspawn(g_entity_t *ent) {
 
   gi.SetConfigString(CS_ITEM_SET, va("%d", g_level.items));
 
-  if (map && map->teams > -1) { // prefer maps.lst teams
-    g_level.teams = map->teams;
+  const cm_entity_t *teams_map = G_MapValue("teams");
+  if (teams_map && (teams_map->parsed & ENTITY_INTEGER) && teams_map->integer > -1) { // prefer map metadata teams
+    g_level.teams = teams_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *teams = gi.EntityValue(ent->def, "teams");
     if (teams->parsed & ENTITY_INTEGER) {
@@ -851,14 +893,15 @@ static void G_worldspawn(g_entity_t *ent) {
     }
   }
 
-  if (map && map->num_teams > -1) { // prefer maps.lst teams
-    g_level.num_teams = map->num_teams;
+  const cm_entity_t *num_teams_map = G_MapValue("num_teams");
+  if (num_teams_map && (num_teams_map->parsed & ENTITY_INTEGER) && num_teams_map->integer > -1) { // prefer map metadata teams
+    g_level.num_teams = num_teams_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *num_teams = gi.EntityValue(ent->def, "num_teams");
     if (num_teams->parsed & ENTITY_INTEGER) {
       g_level.num_teams = num_teams->integer;
     } else {
-      if (g_strcmp0(g_num_teams->string, "default")) {
+      if (q_strcmp(g_num_teams->string, "default")) {
         g_level.num_teams = g_num_teams->integer;
       } else {
         g_level.num_teams = -1; // spawn point function will do this
@@ -870,8 +913,9 @@ static void G_worldspawn(g_entity_t *ent) {
     g_level.num_teams = Clampf(g_level.num_teams, 2, MAX_TEAMS);
   }
 
-  if (map && map->ctf > -1) { // prefer maps.lst ctf
-    g_level.ctf = map->ctf;
+  const cm_entity_t *ctf_map = G_MapValue("ctf");
+  if (ctf_map && (ctf_map->parsed & ENTITY_INTEGER) && ctf_map->integer > -1) { // prefer map metadata ctf
+    g_level.ctf = ctf_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *ctf = gi.EntityValue(ent->def, "ctf");
     if (ctf->parsed & ENTITY_INTEGER) {
@@ -881,20 +925,23 @@ static void G_worldspawn(g_entity_t *ent) {
     }
   }
 
-  if (map && map->hook > -1) {
-    g_level.hook_map = map->hook;
+  const cm_entity_t *hook_map = G_MapValue("hook");
+  if (hook_map && (hook_map->parsed & ENTITY_INTEGER) && hook_map->integer > -1) {
+    g_level.hook_map = hook_map->integer;
   } else {
     g_level.hook_map = -1;
   }
 
-  if (map && map->techs > -1) {
-    g_level.techs_map = map->techs;
+  const cm_entity_t *techs_map = G_MapValue("techs");
+  if (techs_map && (techs_map->parsed & ENTITY_INTEGER) && techs_map->integer > -1) {
+    g_level.techs_map = techs_map->integer;
   } else {
     g_level.techs_map = -1;
   }
 
-  if (map && map->min_clients > -1) {
-    g_level.min_clients_map = map->min_clients;
+  const cm_entity_t *min_clients_map = G_MapValue("min_clients");
+  if (min_clients_map && (min_clients_map->parsed & ENTITY_INTEGER) && min_clients_map->integer > -1) {
+    g_level.min_clients_map = min_clients_map->integer;
   } else {
     g_level.min_clients_map = -1;
   }
@@ -906,8 +953,9 @@ static void G_worldspawn(g_entity_t *ent) {
   gi.SetConfigString(CS_CTF, va("%d", g_level.ctf));
   gi.SetConfigString(CS_HOOK_PULL_SPEED, g_hook_pull_speed->string);
 
-  if (map && map->frag_limit > -1) { // prefer maps.lst frag_limit
-    g_level.frag_limit = map->frag_limit;
+  const cm_entity_t *frag_limit_map = G_MapValue("frag_limit");
+  if (frag_limit_map && (frag_limit_map->parsed & ENTITY_INTEGER) && frag_limit_map->integer > -1) { // prefer map metadata frag_limit
+    g_level.frag_limit = frag_limit_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *frag_limit = gi.EntityValue(ent->def, "frag_limit");
     if (frag_limit->parsed & ENTITY_INTEGER) {
@@ -917,8 +965,9 @@ static void G_worldspawn(g_entity_t *ent) {
     }
   }
 
-  if (map && map->capture_limit > -1) { // prefer maps.lst capture_limit
-    g_level.capture_limit = map->capture_limit;
+  const cm_entity_t *capture_limit_map = G_MapValue("capture_limit");
+  if (capture_limit_map && (capture_limit_map->parsed & ENTITY_INTEGER) && capture_limit_map->integer > -1) { // prefer map metadata capture_limit
+    g_level.capture_limit = capture_limit_map->integer;
   } else { // or fall back on worldspawn
     const cm_entity_t *capture_limit = gi.EntityValue(ent->def, "capture_limit");
     if (capture_limit->parsed & ENTITY_INTEGER) {
@@ -929,8 +978,9 @@ static void G_worldspawn(g_entity_t *ent) {
   }
 
   float minutes;
-  if (map && map->time_limit > -1) { // prefer maps.lst time_limit
-    minutes = map->time_limit;
+  const cm_entity_t *time_limit_map = G_MapValue("time_limit");
+  if (time_limit_map && (time_limit_map->parsed & ENTITY_FLOAT) && time_limit_map->value > -1.f) { // prefer map metadata time_limit
+    minutes = time_limit_map->value;
   } else { // or fall back on worldspawn
     const cm_entity_t *time_limit = gi.EntityValue(ent->def, "time_limit");
     if (time_limit->parsed & ENTITY_FLOAT) {
@@ -941,23 +991,25 @@ static void G_worldspawn(g_entity_t *ent) {
   }
   g_level.time_limit = minutes * 60 * 1000;
 
-  if (map && *map->give) { // prefer maps.lst give
-    g_strlcpy(g_level.give, map->give, sizeof(g_level.give));
+  const cm_entity_t *give_map = G_MapValue("give");
+  if (give_map && *give_map->string) { // prefer map metadata give
+    q_strlcpy(g_level.give, give_map->string, sizeof(g_level.give));
   } else { // or fall back on worldspawn
     const cm_entity_t *give = gi.EntityValue(ent->def, "give");
     if (*give->string) {
-      g_strlcpy(g_level.give, give->string, sizeof(g_level.give));
+      q_strlcpy(g_level.give, give->string, sizeof(g_level.give));
     } else {
       g_level.give[0] = '\0';
     }
   }
 
-  if (map && *map->music) { // prefer maps.lst music
-    g_strlcpy(g_level.music, map->music, sizeof(g_level.music));
+  const cm_entity_t *music_map = G_MapValue("music");
+  if (music_map && *music_map->string) { // prefer map metadata music
+    q_strlcpy(g_level.music, music_map->string, sizeof(g_level.music));
   } else { // or fall back on worldspawn
     const cm_entity_t *music = gi.EntityValue(ent->def, "music");
     if (*music->string) {
-      g_strlcpy(g_level.music, music->string, sizeof(g_level.music));
+      q_strlcpy(g_level.music, music->string, sizeof(g_level.music));
     } else {
       g_level.music[0] = '\0';
     }

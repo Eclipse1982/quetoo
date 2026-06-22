@@ -116,7 +116,7 @@ static bool Sv_SetPlayer(void) {
       continue;
     }
 
-    if (!g_strcmp0(cl->name, s)) {
+    if (!q_strcmp(cl->name, s)) {
       sv_client = cl;
       return true;
     }
@@ -129,7 +129,7 @@ static bool Sv_SetPlayer(void) {
 /**
  * @brief Demo command autocompletion.
  */
-static void Sv_Demo_Autocomplete_f(const uint32_t argi, GList **matches) {
+static void Sv_Demo_Autocomplete_f(const uint32_t argi, List *matches) {
   const char *pattern = va("demos/%s*.demo", Cmd_Argv(argi));
   Fs_CompleteFile(pattern, matches);
 }
@@ -147,7 +147,7 @@ static void Sv_Demo_f(void) {
   const char *path = va("demos/%s.demo", Cmd_Argv(1));
 
   if (Fs_Exists(path)) {
-    Sv_InitServer(Cmd_Argv(1), SV_ACTIVE_DEMO);
+    Sv_InitServer(Cmd_Argv(1), NULL, SV_ACTIVE_DEMO);
   } else {
     Com_Warn("%s does not exist\n", path);
   }
@@ -156,7 +156,7 @@ static void Sv_Demo_f(void) {
 /**
  * @brief Map command autocompletion.
  */
-static void Sv_Map_Autocomplete_f(const uint32_t argi, GList **matches) {
+static void Sv_Map_Autocomplete_f(const uint32_t argi, List *matches) {
   const char *pattern = va("maps/%s*.bsp", Cmd_Argv(argi));
   Fs_CompleteFile(pattern, matches);
 }
@@ -174,9 +174,25 @@ static void Sv_Map_f(void) {
   const char *path = va("maps/%s.bsp", Cmd_Argv(1));
 
   if (Fs_Exists(path)) {
-    Sv_InitServer(Cmd_Argv(1), SV_ACTIVE_GAME);
+    Sv_InitServer(Cmd_Argv(1), NULL, SV_ACTIVE_GAME);
   } else {
     Com_Warn("%s does not exist\n", path);
+  }
+}
+
+/**
+ * @brief Advances the server to the next map in `sv_map_list`.
+ */
+void Sv_NextMap_f(void) {
+
+  const cm_entity_t *props = Sv_NextMap();
+  if (props) {
+    const char *name = Cm_EntityValue(props, "name")->string;
+    Sv_InitServer(name, props, SV_ACTIVE_GAME);
+  } else if (*sv.name && svs.state == SV_ACTIVE_GAME) {
+    Sv_InitServer(sv.name, NULL, SV_ACTIVE_GAME);
+  } else {
+    Com_Warn("No map list configured\n");
   }
 }
 
@@ -226,7 +242,7 @@ static void Sv_Status_f(void) {
     const uint32_t ping = Mini(cl->ping, 9999);
 
     char status[MAX_STRING_CHARS];
-    g_snprintf(status, sizeof(status), "%3d %4d %16s %7d %22s %3d",
+    q_snprintf(status, sizeof(status), "%3d %4d %16s %7d %22s %3d",
                i,
                ping,
                cl->name,
@@ -271,16 +287,16 @@ static void Sv_Say_f(void) {
     return;
   }
 
-  StrStrip(Cmd_Args(), text);
-  if (!strlen(text)) {
+  q_strcolorstrip(Cmd_Args(), text);
+  if (!q_strlen(text)) {
     return;
   }
 
-  g_strlcpy(text, Cmd_Args(), sizeof(text));
+  q_strlcpy(text, Cmd_Args(), sizeof(text));
   char *s = text;
 
-  if (s[0] == '"' && s[strlen(s) - 1] == '"') {
-    s[strlen(s) - 1] = '\0';
+  if (s[0] == '"' && s[q_strlen(s) - 1] == '"') {
+    s[q_strlen(s) - 1] = '\0';
     s++;
   }
 
@@ -312,17 +328,17 @@ static void Sv_Tell_f(void) {
     return;
   }
 
-  const char *msg = Cmd_Args() + strlen(Cmd_Argv(1)) + 1;
-  StrStrip(msg, text);
-  if (!strlen(text)) {
+  const char *msg = Cmd_Args() + q_strlen(Cmd_Argv(1)) + 1;
+  q_strcolorstrip(msg, text);
+  if (!q_strlen(text)) {
     return;
   }
 
-  g_strlcpy(text, msg, sizeof(text));
+  q_strlcpy(text, msg, sizeof(text));
   char *s = text;
 
-  if (s[0] == '"' && s[strlen(s) - 1] == '"') {
-    s[strlen(s) - 1] = '\0';
+  if (s[0] == '"' && s[q_strlen(s) - 1] == '"') {
+    s[q_strlen(s) - 1] = '\0';
     s++;
   }
 
@@ -393,8 +409,8 @@ static void Sv_Stuff_f(void) {
 
   strcpy(text, Cmd_Argv(2));
   for (i = 3; i <= Cmd_Argc(); i++) {
-    g_strlcat(text, " ", sizeof(text));
-    g_strlcat(text, Cmd_Argv(i), sizeof(text));
+    q_strlcat(text, " ", sizeof(text));
+    q_strlcat(text, Cmd_Argv(i), sizeof(text));
   }
 
   Net_WriteByte(&sv_client->net_chan.message, SV_CMD_CBUF_TEXT);
@@ -406,23 +422,24 @@ static void Sv_Stuff_f(void) {
  */
 void Sv_InitAdmin(void) {
 
-  Cmd_Add("kick", Sv_Kick_f, CMD_SERVER, "Kick a specific user");
-  Cmd_Add("status", Sv_Status_f, CMD_SERVER, "Print server status information");
-  Cmd_Add("list_entities", Sv_ListEntities_f, CMD_SERVER, "List all entities in use");
-  Cmd_Add("server_info", Sv_ServerInfo_f, CMD_SERVER, "Print server info settings");
-  Cmd_Add("user_info", Sv_UserInfo_f, CMD_SERVER, "Print information for a given user");
+  Cmd_Add("kick", Sv_Kick_f, CMD_SERVER, "Kick a specific user.");
+  Cmd_Add("status", Sv_Status_f, CMD_SERVER, "Print server status information.");
+  Cmd_Add("list_entities", Sv_ListEntities_f, CMD_SERVER, "List all entities in use.");
+  Cmd_Add("server_info", Sv_ServerInfo_f, CMD_SERVER, "Print server info settings.");
+  Cmd_Add("user_info", Sv_UserInfo_f, CMD_SERVER, "Print information for a given user.");
 
   cmd_t *demo_cmd = Cmd_Add("demo", Sv_Demo_f, CMD_SERVER, "Start playback of the specified demo file");
   Cmd_SetAutocomplete(demo_cmd, Sv_Demo_Autocomplete_f);
 
-  cmd_t *map_cmd = Cmd_Add("map", Sv_Map_f, CMD_SERVER, "Start a server for the specified map");
+  cmd_t *map_cmd = Cmd_Add("map", Sv_Map_f, CMD_SERVER, "Start a server for the specified map.");
   Cmd_SetAutocomplete(map_cmd, Sv_Map_Autocomplete_f);
 
-  Cmd_Add("set_master", Sv_SetMaster_f, CMD_SERVER,
-          "Set the master server(s) for the dedicated server");
-  Cmd_Add("heartbeat", Sv_Heartbeat_f, CMD_SERVER, "Send a heartbeat to the master server");
+  Cmd_Add("next_map", Sv_NextMap_f, CMD_SERVER, "Advance to the next map in sv_map_list.");
 
-  Cmd_Add("save_editor_map", Sv_SaveEditorMap_f, CMD_SERVER, "Saves editor changes to the .map file");
+  Cmd_Add("set_master", Sv_SetMaster_f, CMD_SERVER, "Set the master server(s) for the dedicated server");
+  Cmd_Add("heartbeat", Sv_Heartbeat_f, CMD_SERVER, "Send a heartbeat to the master server.");
+
+  Cmd_Add("save_editor_map", Sv_SaveEditorMap_f, CMD_SERVER, "Saves editor changes to the .map file.");
 
   if (dedicated->value) {
     Cmd_Add("say", Sv_Say_f, CMD_SERVER, "Send a global chat message");
@@ -430,4 +447,3 @@ void Sv_InitAdmin(void) {
     Cmd_Add("stuff", Sv_Stuff_f, CMD_SERVER, "Force a client to execute a command");
   }
 }
-

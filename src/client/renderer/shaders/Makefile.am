@@ -1,8 +1,6 @@
 shadersdir = @PKGLIBDIR@/default/shaders
 
 shaders_DATA = \
-	blur_fs.glsl \
-	blur_vs.glsl \
 	bsp_fs.glsl \
 	bsp_vs.glsl \
 	common.glsl \
@@ -10,6 +8,7 @@ shaders_DATA = \
 	decal_vs.glsl \
 	depth_pass_fs.glsl \
 	depth_pass_vs.glsl \
+	depth_resolve_fs.glsl \
 	draw_2d_fs.glsl \
 	draw_2d_vs.glsl \
 	draw_3d_fs.glsl \

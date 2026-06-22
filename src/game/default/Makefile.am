@@ -2,6 +2,7 @@ noinst_HEADERS = \
 	bg_item.h \
 	bg_pmove.h \
 	g_ai_goal.h \
+    g_ai_grid.h \
 	g_ai_info.h \
 	g_ai_item.h \
 	g_ai_main.h \
@@ -23,7 +24,6 @@ noinst_HEADERS = \
 	g_item.h \
 	g_local.h \
 	g_main.h \
-	g_map_list.h \
 	g_physics.h \
 	g_sound.h \
 	g_types.h \
@@ -39,7 +39,7 @@ libitem_la_SOURCES = \
 libitem_la_CFLAGS = \
 	-I$(top_srcdir)/src \
 	@BASE_CFLAGS@ \
-	@GLIB_CFLAGS@
+	@OBJECTIVELY_CFLAGS@
 libitem_la_LDFLAGS = \
 	-shared
 libitem_la_LIBADD =
@@ -49,7 +49,7 @@ libpmove_la_SOURCES = \
 libpmove_la_CFLAGS = \
 	-I$(top_srcdir)/src \
 	@BASE_CFLAGS@ \
-	@GLIB_CFLAGS@
+	@OBJECTIVELY_CFLAGS@
 libpmove_la_LDFLAGS = \
 	-shared
 libpmove_la_LIBADD = \
@@ -63,6 +63,7 @@ gamelib_LTLIBRARIES = \
 
 game_la_SOURCES = \
 	g_ai_goal.c \
+    g_ai_grid.c \
 	g_ai_info.c \
 	g_ai_item.c \
 	g_ai_main.c \
@@ -82,7 +83,6 @@ game_la_SOURCES = \
 	g_entity.c \
 	g_item.c \
 	g_main.c \
-	g_map_list.c \
 	g_physics.c \
 	g_sound.c \
 	g_util.c \
@@ -92,7 +92,7 @@ game_la_CFLAGS = \
 	-I$(top_srcdir)/src \
 	@SO_CFLAGS@ \
 	@BASE_CFLAGS@ \
-	@GLIB_CFLAGS@
+	@OBJECTIVELY_CFLAGS@
 
 game_la_LDFLAGS = \
 	-avoid-version \
@@ -103,4 +103,4 @@ game_la_LDFLAGS = \
 game_la_LIBADD = \
 	libitem.la \
 	libpmove.la \
-	@GLIB_LIBS@
+	@OBJECTIVELY_LIBS@

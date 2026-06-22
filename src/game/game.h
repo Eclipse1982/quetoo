@@ -23,8 +23,9 @@
 
 #include "shared/shared.h"
 #include "collision/cm_types.h"
+#include <Objectively/Vector.h>
 
-#define GAME_API_VERSION 27
+#define GAME_API_VERSION 30
 
 /**
  * @brief Server flags for `g_entity_t`.
@@ -66,6 +67,11 @@ struct g_client_s {
    * @brief Round-trip latency in milliseconds.
    */
   uint32_t ping;
+
+  /**
+   * @brief Current score (frags, points, etc.), updated each server frame.
+   */
+  int16_t score;
 
   /**
    * @brief Raw user info key-value string.
@@ -166,7 +172,6 @@ typedef struct {
   bool     target_ai;
   char     weapon[MAX_QPATH];
   int32_t  mod;
-  int32_t  damage;
   uint32_t time;
 } g_frag_t;
 
@@ -531,7 +536,7 @@ typedef struct g_import_s {
    * in the source .map file. Even `func_group` and other entities which have their
    * contents merged into `worldspawn` during the compilation step are fully supported.
    */
-  GPtrArray *(*EntityBrushes)(const cm_entity_t *entity);
+  Vector *(*EntityBrushes)(const cm_entity_t *entity);
 
   /**
    * @return The contents mask at the specific point. The point is tested
@@ -690,8 +695,9 @@ typedef struct g_export_s {
 
   /**
    * @brief Called at the start of each new level.
+   * @param name The map name, e.g. "edge"
    */
-  void (*SpawnEntities)(const char *name, cm_entity_t *const *entities, size_t num_entities);
+  void (*SpawnEntities)(const char *name, const cm_entity_t *props, cm_entity_t *const *entities, size_t num_entities);
 
   /**
    * @brief Called when a client connects with valid user info; return false to reject.

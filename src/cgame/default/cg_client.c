@@ -30,6 +30,44 @@
 //                         team name    skin             shirt    pants    helmet   hue
 #define DEFAULT_CLIENT_INFO "-1\\newbie\\qforcer/default\\default\\default\\default\\default"
 
+static char *Cg_StripWhitespace(char *str) {
+
+  while (isspace((unsigned char) *str)) {
+    str++;
+  }
+
+  if (*str) {
+    char *end = str + q_strlen(str) - 1;
+    while (end > str && isspace((unsigned char) *end)) {
+      *end-- = '\0';
+    }
+  }
+
+  return str;
+}
+
+static size_t Cg_SplitClientInfo(char *str, char **info, size_t len) {
+
+  size_t count = 0;
+  char *cursor = str;
+
+  while (true) {
+    if (count == len) {
+      return count + 1;
+    }
+
+    info[count++] = cursor;
+
+    char *separator = q_strchr(cursor, '\\');
+    if (separator == NULL) {
+      return count;
+    }
+
+    *separator = '\0';
+    cursor = separator + 1;
+  }
+}
+
 /**
  * @brief Resolves a single skin line, matching the surface name against
  * all three mesh models and storing the material in the appropriate skins array.
@@ -38,7 +76,7 @@ static void Cg_LoadClientSkin(cg_client_info_t *ci, char *line) {
 
   char *skin_name, *face_name = line;
 
-  if ((skin_name = strchr(face_name, ','))) {
+  if ((skin_name = q_strchr(face_name, ','))) {
     *skin_name++ = '\0';
 
     while (isspace(*skin_name)) {
@@ -68,7 +106,7 @@ static void Cg_LoadClientSkin(cg_client_info_t *ci, char *line) {
 
     const r_mesh_face_t *face = meshes[m].model->mesh->faces;
     for (int32_t i = 0; i < meshes[m].model->mesh->num_faces; i++, face++) {
-      if (!g_ascii_strcasecmp(face_name, face->name)) {
+      if (!q_strcasecmp(face_name, face->name)) {
         meshes[m].skins[i] = cgi.LoadMaterial(skin_name, ASSET_CONTEXT_PLAYERS);
         return;
       }
@@ -85,7 +123,7 @@ static bool Cg_LoadClientSkins(cg_client_info_t *ci, const char *skin) {
   char *buffer;
   int64_t len;
 
-  g_snprintf(path, sizeof(path), "players/%s/%s.skin", ci->model, skin);
+  q_snprintf(path, sizeof(path), "players/%s/%s.skin", ci->model, skin);
 
   if ((len = cgi.LoadFile(path, (void *) &buffer)) == -1) {
     Cg_Debug("%s not found\n", path);
@@ -100,7 +138,7 @@ static bool Cg_LoadClientSkins(cg_client_info_t *ci, const char *skin) {
     line[j++] = c;
 
     if (c == '\n' || c == '\r' || i == len) {
-      Cg_LoadClientSkin(ci, g_strstrip(line));
+      Cg_LoadClientSkin(ci, Cg_StripWhitespace(line));
 
       j = 0;
       memset(line, 0, sizeof(line));
@@ -157,18 +195,18 @@ static bool Cg_ValidateSkin(cg_client_info_t *ci) {
  */
 static bool Cg_LoadClientModel(cg_client_info_t *ci, const char *model, const char *skin) {
 
-  g_strlcpy(ci->model, model, sizeof(ci->model));
-  g_strlcpy(ci->skin, skin, sizeof(ci->skin));
+  q_strlcpy(ci->model, model, sizeof(ci->model));
+  q_strlcpy(ci->skin, skin, sizeof(ci->skin));
 
   char path[MAX_QPATH];
 
-  g_snprintf(path, sizeof(path), "players/%s/head", ci->model);
+  q_snprintf(path, sizeof(path), "players/%s/head", ci->model);
   ci->head = cgi.LoadModel(path);
 
-  g_snprintf(path, sizeof(path), "players/%s/upper", ci->model);
+  q_snprintf(path, sizeof(path), "players/%s/upper", ci->model);
   ci->torso = cgi.LoadModel(path);
 
-  g_snprintf(path, sizeof(path), "players/%s/lower", ci->model);
+  q_snprintf(path, sizeof(path), "players/%s/lower", ci->model);
   ci->legs = cgi.LoadModel(path);
 
   if (!ci->head || !ci->torso || !ci->legs) {
@@ -181,7 +219,7 @@ static bool Cg_LoadClientModel(cg_client_info_t *ci, const char *model, const ch
     return false;
   }
 
-  g_snprintf(path, sizeof(path), "players/%s/%s_i", ci->model, ci->skin);
+  q_snprintf(path, sizeof(path), "players/%s/%s_i", ci->model, ci->skin);
   ci->icon = cgi.LoadImage(path, IMG_PIC);
 
   if (!ci->icon) {
@@ -204,7 +242,7 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
   Cg_Debug("%s\n", s);
 
   // copy the entire string
-  g_strlcpy(ci->info, s, sizeof(ci->info));
+  q_strlcpy(ci->info, s, sizeof(ci->info));
 
   i = 0;
   t = s;
@@ -222,9 +260,11 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
   }
 
   // split info into tokens
-  gchar **info = g_strsplit(s, "\\", 0);
+  char info_string[sizeof(ci->info)];
+  char *info[MAX_CLIENT_INFO_ENTRIES];
+  q_strlcpy(info_string, s, sizeof(info_string));
 
-  if (g_strv_length(info) != MAX_CLIENT_INFO_ENTRIES) { // invalid info
+  if (Cg_SplitClientInfo(info_string, info, lengthof(info)) != MAX_CLIENT_INFO_ENTRIES) { // invalid info
     Cg_LoadClient(ci, DEFAULT_CLIENT_INFO);
   } else {
 
@@ -237,10 +277,10 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
     }
 
     // copy in the name
-    g_strlcpy(ci->name, info[1], sizeof(ci->name));
+    q_strlcpy(ci->name, info[1], sizeof(ci->name));
 
     // check for valid skin
-    if ((v = strchr(info[2], '/'))) { // it's well-formed
+    if ((v = q_strchr(info[2], '/'))) { // it's well-formed
       *v = '\0';
 
       // load the models
@@ -275,7 +315,7 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
     // ensure we were able to load everything
     if (!Cg_ValidateSkin(ci)) {
 
-      if (!g_strcmp0(s, DEFAULT_CLIENT_INFO)) {
+      if (!q_strcmp(s, DEFAULT_CLIENT_INFO)) {
         Cg_Error("Failed to load default client info\n");
       }
     }
@@ -290,7 +330,6 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
     }
   }
 
-  g_strfreev(info);
 }
 
 /**
@@ -298,7 +337,7 @@ void Cg_LoadClient(cg_client_info_t *ci, const char *s) {
  */
 static void Cg_PreloadClientModel(const char *path, void *data) {
 
-  const char *name = strrchr(path, '/');
+  const char *name = q_strrchr(path, '/');
   if (!name) {
     return;
   }
@@ -340,18 +379,24 @@ void Cg_LoadClients(void) {
       cgi.LoadingProgress(-1, ci->model);
     }
   }
+
+  memset(&cg_state.force_skin, 0, sizeof(cg_state.force_skin));
+
+  if (*cg_force_skin->string) {
+    Cg_LoadClient(&cg_state.force_skin, va("-1\\newbie\\%s\\default\\default\\default\\default", cg_force_skin->string));
+  }
 }
 
 /**
  * @brief Returns the next animation to advance to, defaulting to a no-op.
  */
-static entity_animation_t Cg_NextAnimation(const entity_animation_t a) {
+static entity_animation_t Cg_NextAnimation(const cl_entity_animation_t *a) {
 
-  switch (a) {
+  switch (a->animation) {
     case ANIM_BOTH_DEATH1:
     case ANIM_BOTH_DEATH2:
     case ANIM_BOTH_DEATH3:
-      return a + 1;
+      return a->animation + 1;
 
     case ANIM_TORSO_DROP:
       return ANIM_TORSO_RAISE;
@@ -367,8 +412,47 @@ static entity_animation_t Cg_NextAnimation(const entity_animation_t a) {
       return ANIM_LEGS_IDLE;
 
     default:
-      return a;
+      return a->animation;
   }
+}
+
+/**
+ * @brief Initiates a ragdoll animation on a client corpse. Jump a few frames back into the
+ * death animation that preceeded the dead animation.
+ */
+void Cg_ClientRagdoll(cl_entity_t *ent) {
+
+  switch (ent->animation1.animation) {
+    case ANIM_BOTH_DEAD1:
+      ent->animation1.animation = ANIM_BOTH_DEATH1;
+      ent->animation2.animation = ANIM_BOTH_DEATH1;
+      break;
+    case ANIM_BOTH_DEAD2:
+      ent->animation1.animation = ANIM_BOTH_DEATH2;
+      ent->animation2.animation = ANIM_BOTH_DEATH2;
+      break;
+    case ANIM_BOTH_DEAD3:
+      ent->animation1.animation = ANIM_BOTH_DEATH3;
+      ent->animation2.animation = ANIM_BOTH_DEATH3;
+      break;
+    default:
+      return;
+  }
+
+  const cg_client_info_t *ci = &cg_state.clients[ent->current.client];
+  if (!ci->torso) {
+    return;
+  }
+
+  const r_mesh_animation_t *death = &ci->torso->mesh->animations[ent->animation1.animation];
+
+  const uint32_t frame_duration = 1000 / death->hz;
+  const uint32_t anim_duration = death->num_frames * frame_duration;
+  const uint32_t ragdoll_frames = 300 / frame_duration;
+  const uint32_t ragdoll_duration = ragdoll_frames * frame_duration;
+
+  ent->animation1.time = cgi.client->unclamped_time - anim_duration + ragdoll_duration;
+  ent->animation2.time = cgi.client->unclamped_time - anim_duration + ragdoll_duration;
 }
 
 /**
@@ -391,16 +475,16 @@ static void Cg_AnimateClientEntity_(const r_model_t *model, cl_entity_animation_
     return;
   }
 
-  const uint32_t frame_duration = 1000 / anim->hz;
-  const uint32_t animation_duration = anim->num_frames * frame_duration;
   const uint32_t elapsed_time = cgi.client->unclamped_time - a->time;
+  const uint32_t frame_duration = 1000 / anim->hz;
+  const uint32_t anim_duration = anim->num_frames * frame_duration;
+
   int32_t frame = elapsed_time / frame_duration;
 
-  if (elapsed_time >= animation_duration) { // to loop, or not to loop
+  if (elapsed_time >= anim_duration) { // to loop, or not to loop
 
     if (!anim->looped_frames) {
-      const entity_animation_t next = Cg_NextAnimation(a->animation);
-
+      const entity_animation_t next = Cg_NextAnimation(a);
       if (next == a->animation) { // no change, just stay put
         a->old_frame = a->frame;
         a->lerp = a->fraction = 1.0;
@@ -434,7 +518,7 @@ static void Cg_AnimateClientEntity_(const r_model_t *model, cl_entity_animation_
   }
 
   a->lerp = (elapsed_time % frame_duration) / (float) frame_duration;
-  a->fraction = Clampf01(elapsed_time / (float) animation_duration);
+  a->fraction = Clampf01(elapsed_time / (float) anim_duration);
 }
 
 /**
@@ -443,46 +527,40 @@ static void Cg_AnimateClientEntity_(const r_model_t *model, cl_entity_animation_
  */
 static void Cg_AnimateClientEntity(cl_entity_t *ent, r_entity_t *torso, r_entity_t *legs) {
 
-  const cg_client_info_t *ci = &cg_state.clients[ent->current.client];
+  Cg_AnimateClientEntity_(torso->model, &ent->animation1);
 
-  Cg_AnimateClientEntity_(ci->torso, &ent->animation1);
+  torso->frame = ent->animation1.frame;
+  torso->old_frame = ent->animation1.old_frame;
+  torso->lerp = ent->animation1.lerp;
+  torso->back_lerp = 1.0 - ent->animation1.lerp;
 
-  if (torso) {
-    torso->frame = ent->animation1.frame;
-    torso->old_frame = ent->animation1.old_frame;
-    torso->lerp = ent->animation1.lerp;
-    torso->back_lerp = 1.0 - ent->animation1.lerp;
-  }
+  Cg_AnimateClientEntity_(torso->model, &ent->animation2);
 
-  Cg_AnimateClientEntity_(ci->torso, &ent->animation2);
-
-  if (legs) {
-    legs->frame = ent->animation2.frame;
-    legs->old_frame = ent->animation2.old_frame;
-    legs->lerp = ent->animation2.lerp;
-    legs->back_lerp = 1.0 - ent->animation2.lerp;
-  }
+  legs->frame = ent->animation2.frame;
+  legs->old_frame = ent->animation2.old_frame;
+  legs->lerp = ent->animation2.lerp;
+  legs->back_lerp = 1.0 - ent->animation2.lerp;
 }
 
 /**
  * @brief The min velocity we should apply leg rotation on.
  */
-#define CLIENT_LEGS_SPEED_EPSILON    .5f
+#define CLIENT_LEGS_SPEED_EPSILON .5f
 
 /**
  * @brief The max yaw that we'll rotate the legs by when moving left/right.
  */
-#define CLIENT_LEGS_YAW_MAX        65.f
+#define CLIENT_LEGS_YAW_MAX 65.f
 
 /**
  * @brief Clamp angle
  */
-#define CLIENT_LEGS_CLAMP        (CLIENT_LEGS_YAW_MAX * 1.5f)
+#define CLIENT_LEGS_CLAMP (CLIENT_LEGS_YAW_MAX * 1.5f)
 
 /**
  * @brief The speed that the legs will catch up to the current leg yaw.
  */
-#define CLIENT_LEGS_YAW_LERP_SPEED    240.f
+#define CLIENT_LEGS_YAW_LERP_SPEED 240.f
 
 /**
  * @brief Rotates a current angle toward an ideal value at the given angular speed in degrees per second.
@@ -521,13 +599,77 @@ static inline float Cg_CalculateAngle(const float speed, float current, float id
 }
 
 /**
+ * @brief Resolves legs angles using the client entity's velocity. This allows the player torso
+ * to face the direction of the player's view, and their legs to face the direction of the player's
+ * movement. The leg-to-torso delta angle is clamped so that we don't get Totally Krossed Out like
+ * Kris Kross. Those who were sentient in 1992 will understand.
+ */
+static void Cg_RotateClientLegs(cl_entity_t *ent, r_entity_t *legs) {
+
+  vec3_t right;
+  Vec3_Vectors(legs->angles, NULL, &right, NULL);
+
+  vec3_t move_dir;
+  move_dir = Vec3_Subtract(ent->prev.origin, ent->current.origin);
+  move_dir.z = 0.f; // don't care about z, just x/y
+
+  if (ent->animation2.animation < ANIM_LEGS_SWIM) {
+    if (Vec3_Length(move_dir) > CLIENT_LEGS_SPEED_EPSILON) {
+      move_dir = Vec3_Normalize(move_dir);
+      float legs_yaw = Vec3_Dot(move_dir, right) * CLIENT_LEGS_YAW_MAX;
+
+      if (ent->animation2.animation == ANIM_LEGS_BACK || ent->animation2.reverse) {
+        legs_yaw = -legs_yaw;
+      }
+
+      ent->legs_yaw = ent->angles.y + legs_yaw;
+    } else {
+      ent->legs_yaw = ent->angles.y;
+    }
+  } else {
+
+    const float angle_diff = SmallestAngleBetween(ent->legs_yaw, ent->angles.y);
+
+    if (ent->animation2.animation == ANIM_LEGS_TURN || fabsf(angle_diff) > CLIENT_LEGS_YAW_MAX) {
+      ent->legs_yaw = ent->angles.y;
+
+      // change animation as well
+      if (ent->animation2.animation == ANIM_LEGS_IDLE) {
+        ent->animation2.time = cgi.client->unclamped_time;
+        ent->animation2.frame = ent->animation2.old_frame = -1;
+        ent->animation2.lerp = ent->animation2.fraction = 0;
+      }
+    }
+  }
+
+  ent->legs_current_yaw = Cg_CalculateAngle(CLIENT_LEGS_YAW_LERP_SPEED * MILLIS_TO_SECONDS(cgi.client->frame_msec), ent->legs_current_yaw, ent->legs_yaw);
+
+  const float angle_delta = AngleMod(ent->legs_current_yaw - ent->legs_yaw + 180.0f) - 180.0f;
+
+  ent->legs_current_yaw = AngleMod(ent->legs_yaw + clamp(angle_delta, -CLIENT_LEGS_CLAMP, CLIENT_LEGS_CLAMP));
+
+  if (fabsf(SmallestAngleBetween(ent->legs_yaw, ent->legs_current_yaw)) > 1) {
+    if (ent->animation2.animation == ANIM_LEGS_IDLE) {
+      ent->animation2.time = cgi.client->unclamped_time;
+      ent->animation2.animation = ANIM_LEGS_TURN;
+    }
+  } else {
+    if (ent->animation2.animation == ANIM_LEGS_TURN) {
+      ent->animation2.time = cgi.client->unclamped_time;
+      ent->animation2.animation = ANIM_LEGS_IDLE;
+    }
+  }
+}
+
+/**
  * @brief Adds the numerous render entities which comprise a given client (player)
  * entity: head, torso, legs, weapon, flags, etc.
  */
 void Cg_AddClientEntity(cl_entity_t *ent, r_entity_t *e) {
-  const entity_state_t *s = &ent->current;
 
+  const entity_state_t *s = &ent->current;
   cg_client_info_t *ci = &cg_state.clients[s->client];
+
   if (!ci->head || !ci->torso || !ci->legs) {
     if (*cgi.ConfigString(CS_CLIENTS + s->client)) {
       Cg_Warn("Invalid client info: %d\n", s->client);
@@ -572,82 +714,33 @@ void Cg_AddClientEntity(cl_entity_t *ent, r_entity_t *e) {
   head = torso = legs = *e;
 
   if ((ent->current.effects & EF_CORPSE) == 0) {
-    vec3_t right;
-    Vec3_Vectors(legs.angles, NULL, &right, NULL);
-
-    vec3_t move_dir;
-    move_dir = Vec3_Subtract(ent->prev.origin, ent->current.origin);
-    move_dir.z = 0.f; // don't care about z, just x/y
-
-    if (ent->animation2.animation < ANIM_LEGS_SWIM) {
-      if (Vec3_Length(move_dir) > CLIENT_LEGS_SPEED_EPSILON) {
-        move_dir = Vec3_Normalize(move_dir);
-        float legs_yaw = Vec3_Dot(move_dir, right) * CLIENT_LEGS_YAW_MAX;
-
-        if (ent->animation2.animation == ANIM_LEGS_BACK ||
-          ent->animation2.reverse) {
-          legs_yaw = -legs_yaw;
-        }
-
-        ent->legs_yaw = ent->angles.y + legs_yaw;
-      } else {
-        ent->legs_yaw = ent->angles.y;
-      }
-    } else {
-
-      const float angle_diff = SmallestAngleBetween(ent->legs_yaw, ent->angles.y);
-
-      if (ent->animation2.animation == ANIM_LEGS_TURN ||
-        fabsf(angle_diff) > CLIENT_LEGS_YAW_MAX) {
-
-        ent->legs_yaw = ent->angles.y;
-
-        // change animation as well
-        if (ent->animation2.animation == ANIM_LEGS_IDLE) {
-          ent->animation2.time = cgi.client->unclamped_time;
-          ent->animation2.frame = ent->animation2.old_frame = -1;
-          ent->animation2.lerp = ent->animation2.fraction = 0;
-        }
-      }
-    }
-
-    ent->legs_current_yaw = Cg_CalculateAngle(CLIENT_LEGS_YAW_LERP_SPEED
-        * MILLIS_TO_SECONDS(cgi.client->frame_msec), ent->legs_current_yaw, ent->legs_yaw);
-
-    const float angle_delta = AngleMod(ent->legs_current_yaw - ent->legs_yaw + 180.0f) - 180.0f;
-
-    ent->legs_current_yaw = AngleMod(ent->legs_yaw + clamp(angle_delta, -CLIENT_LEGS_CLAMP, CLIENT_LEGS_CLAMP));
-
-    if (fabsf(SmallestAngleBetween(ent->legs_yaw, ent->legs_current_yaw)) > 1) {
-      if (ent->animation2.animation == ANIM_LEGS_IDLE) {
-        ent->animation2.time = cgi.client->unclamped_time;
-        ent->animation2.animation = ANIM_LEGS_TURN;
-      }
-    } else {
-      if (ent->animation2.animation == ANIM_LEGS_TURN) {
-        ent->animation2.time = cgi.client->unclamped_time;
-        ent->animation2.animation = ANIM_LEGS_IDLE;
-      }
-    }
+    Cg_RotateClientLegs(ent, &legs);
   }
 
-  legs.model = ci->legs;
+  cg_client_info_t *skin = ci;
+
+  // force the preferred skin on all _other_ players, not on ourselves
+  if (cg_state.force_skin.torso && ent != cgi.client->entity) {
+    skin = &cg_state.force_skin;
+  }
+
+  legs.model = skin->legs;
   legs.angles.y = ent->legs_current_yaw;
   legs.angles.x = legs.angles.z = 0.0; // legs only use yaw
   legs.bounds = legs.model->bounds;
-  memcpy(legs.skins, ci->legs_skins, sizeof(legs.skins));
+  memcpy(legs.skins, skin->legs_skins, sizeof(legs.skins));
 
-  torso.model = ci->torso;
+  torso.model = skin->torso;
   torso.origin = Vec3_Zero();
   torso.angles.y = ent->angles.y - legs.angles.y; // legs twisted already, we just need to pitch/roll
   torso.bounds = torso.model->bounds;
-  memcpy(torso.skins, ci->torso_skins, sizeof(torso.skins));
+  memcpy(torso.skins, skin->torso_skins, sizeof(torso.skins));
 
-  head.model = ci->head;
+  head.model = skin->head;
   head.origin = Vec3_Zero();
   head.angles.y = 0.0;
   head.bounds = head.model->bounds;
-  memcpy(head.skins, ci->head_skins, sizeof(head.skins));
+  memcpy(head.skins, skin->head_skins, sizeof(head.skins));
 
   Cg_AnimateClientEntity(ent, &torso, &legs);
 

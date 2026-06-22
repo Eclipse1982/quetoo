@@ -21,7 +21,12 @@
 
 #include "tests.h"
 
-#include "net/net_http.h"
+#include <Objectively/JSONContext.h>
+#include <Objectively/RESTClient.h>
+
+#include <string.h>
+
+#include "net/net_http_server.h"
 
 #include <SDL3/SDL_thread.h>
 
@@ -328,20 +333,19 @@ START_TEST(check_Net_Http_roundtrip) {
 	SDL_Thread *thread = SDL_CreateThread(http_server_thread, "http_server", &server);
 	ck_assert_msg(thread != NULL, "SDL_CreateThread failed");
 
-	// Client: download via Net_HttpGet (Objectively URLSession / libcurl)
+	// Client: download via RESTClient (Objectively URLSession / libcurl)
 	char url[128];
-	g_snprintf(url, sizeof(url), "http://127.0.0.1:%d/test.txt", port);
+	SDL_snprintf(url, sizeof(url), "http://127.0.0.1:%d/test.txt", port);
 
-	void *data = NULL;
-	size_t length = 0;
-	const int32_t status = Net_HttpGet(url, &data, &length);
+	Data *data = NULL;
+	const int32_t status = $($$(RESTClient, sharedInstance), get, url, &data);
 
 	ck_assert_int_eq(status, 200);
-	ck_assert_uint_eq(length, sizeof(payload) - 1);
 	ck_assert(data != NULL);
-	ck_assert(memcmp(data, payload, length) == 0);
+	ck_assert_uint_eq(data->length, sizeof(payload) - 1);
+	ck_assert(memcmp(data->bytes, payload, data->length) == 0);
 
-	Mem_Free(data);
+	release(data);
 
 	// Join server thread and verify it parsed the request correctly
 	int thread_status;

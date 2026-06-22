@@ -27,8 +27,21 @@
  */
 static void G_misc_teleporter_Touch(g_entity_t *ent, g_entity_t *other, const cm_trace_t *trace) {
 
+  // a grappling hook shouldn't reach through teleporters: detach a hook
+  // projectile that flies into one rather than letting it pass through (#867)
+  if (other->owner && other->owner->client &&
+      other->owner->client->hook_entity == other) {
+    G_HookDetach(other->owner->client);
+    return;
+  }
+
   if (!G_IsMeat(other)) {
     return;
+  }
+
+  // release a hooked player as they warp, so they aren't tethered across the portal
+  if (other->client && other->client->hook_entity) {
+    G_HookDetach(other->client);
   }
 
   const g_entity_t *dest = G_Find(NULL, EOFS(target_name), ent->target);
@@ -79,7 +92,7 @@ static void G_misc_teleporter_Touch(g_entity_t *ent, g_entity_t *other, const cm
   int32_t sound_index;
   if (custom_sound) {
     sound_index = gi.SoundIndex(custom_sound);
-  } else if (g_level.items == ITEMS_QUAKE && !g_strcmp0(ent->classname, "trigger_teleporter")) {
+  } else if (g_level.items == ITEMS_QUAKE && !q_strcmp(ent->classname, "trigger_teleporter")) {
     sound_index = g_media.sounds.quake_teleport[RandomRangei(0, 5)];
   } else {
     sound_index = g_media.sounds.teleport;
@@ -88,13 +101,11 @@ static void G_misc_teleporter_Touch(g_entity_t *ent, g_entity_t *other, const cm
   G_MulticastSound(&(const g_play_sound_t) {
     .index = sound_index,
     .origin = &entry_origin,
-    .atten = SOUND_ATTEN_LINEAR
   }, MULTICAST_PHS);
 
   G_MulticastSound(&(const g_play_sound_t) {
     .index = sound_index,
     .origin = &dest->s.origin,
-    .atten = SOUND_ATTEN_LINEAR
   }, MULTICAST_PHS);
 
   // create the particle effects at the teleporter
@@ -261,7 +272,6 @@ static void G_misc_fireball_Touch(g_entity_t *ent, g_entity_t *other, const cm_t
  * @brief Spawns a new fireball projectile and schedules the next emission from the emitter.
  */
 static void G_misc_fireball_Fly(g_entity_t *ent) {
-  static uint32_t count;
 
   g_entity_t *fireball = G_AllocEntity(__func__);
 
@@ -282,6 +292,7 @@ static void G_misc_fireball_Fly(g_entity_t *ent) {
 
   fireball->solid = SOLID_TRIGGER;
   fireball->move_type = MOVE_TYPE_BOUNCE;
+  fireball->mass = 10.f;
 
   fireball->s.model1 = g_media.models.fireball;
   fireball->damage = ent->damage;
@@ -293,11 +304,12 @@ static void G_misc_fireball_Fly(g_entity_t *ent) {
 
   gi.LinkEntity(fireball);
 
-  if (Randomf() < 0.33) {
+  if (Randomf() < 0.1f) {
+    static uint32_t count;
     G_MulticastSound(&(const g_play_sound_t) {
       .index = g_media.sounds.lava[count++ % lengthof(g_media.sounds.lava)],
       .entity = ent,
-      .atten = SOUND_ATTEN_SQUARE
+      .gain = RandomRangef(0.1f, 0.3f)
     }, MULTICAST_PHS);
   }
 

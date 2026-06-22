@@ -48,9 +48,9 @@
 #include "g_entity.h"
 #include "g_item.h"
 #include "g_main.h"
-#include "g_map_list.h"
 #include "g_physics.h"
 #include "g_sound.h"
 #include "g_types.h"
 #include "g_util.h"
 #include "g_weapon.h"
+#include <Objectively/Vector.h>

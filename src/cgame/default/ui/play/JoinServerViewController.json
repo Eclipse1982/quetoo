@@ -19,6 +19,32 @@
           ],
           "subviews": [
             {
+              "class": "Input",
+              "label": {
+                "text": {
+                  "text": "Hide empty"
+                }
+              },
+              "control": {
+                "class": "CvarCheckbox",
+                "identifier": "hideEmpty",
+                "var": "cg_join_server_hide_empty"
+              }
+            },
+            {
+              "class": "Input",
+              "label": {
+                "text": {
+                  "text": "Hide bots"
+                }
+              },
+              "control": {
+                "class": "CvarCheckbox",
+                "identifier": "hideBots",
+                "var": "cg_join_server_hide_bots"
+              }
+            },
+            {
               "class": "Button",
               "identifier": "quickJoin",
               "title": {

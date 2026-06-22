@@ -133,11 +133,11 @@ static void G_ClientObituary(g_client_t *cl, g_entity_t *attacker, uint32_t mod)
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wformat-nonliteral"
-    g_snprintf(buffer, sizeof(buffer), msg, cl->persistent.net_name, attacker->client->persistent.net_name);
+    q_snprintf(buffer, sizeof(buffer), msg, cl->persistent.net_name, attacker->client->persistent.net_name);
 #pragma clang diagnostic pop
 
     if (friendly_fire) {
-      g_strlcat(buffer, " (^1TEAMKILL^7)", sizeof(buffer));
+      q_strlcat(buffer, " (^1TEAMKILL^7)", sizeof(buffer));
     }
 
   } else { // killed by self or world
@@ -221,7 +221,7 @@ static void G_ClientObituary(g_client_t *cl, g_entity_t *attacker, uint32_t mod)
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wformat-nonliteral"
-    g_snprintf(buffer, sizeof(buffer), msg, cl->persistent.net_name);
+    q_snprintf(buffer, sizeof(buffer), msg, cl->persistent.net_name);
 #pragma clang diagnostic pop
   }
 
@@ -282,7 +282,6 @@ static void G_ClientGiblet_Touch(g_entity_t *ent, g_entity_t *other, const cm_tr
         G_MulticastSound(&(const g_play_sound_t) {
           .index = ent->sound,
           .entity = ent,
-          .atten = SOUND_ATTEN_SQUARE
         }, MULTICAST_PHS);
         ent->touch_time = g_level.time;
       }
@@ -365,6 +364,13 @@ static void G_ClientCorpse_Think(g_entity_t *ent) {
   }
 
   ent->next_think = g_level.time + QUETOO_TICK_MILLIS;
+}
+
+/**
+ * @brief Fires a ragdoll jolt event; the client handles all animation locally.
+ */
+static void G_ClientCorpse_Pain(g_entity_t *ent, g_entity_t *attacker, int16_t damage, int16_t knockback) {
+  ent->s.event = EV_CLIENT_RAGDOLL;
 }
 
 /**
@@ -508,6 +514,7 @@ static void G_ClientCorpse(g_client_t *cl) {
   ent->take_damage = true;
   ent->health = cl->entity->health;
   ent->Die = ent->health > 0 ? G_ClientCorpse_Die : NULL;
+  ent->Pain = ent->health > 0 ? G_ClientCorpse_Pain : NULL;
   ent->Think = G_ClientCorpse_Think;
   ent->next_think = g_level.time + QUETOO_TICK_MILLIS;
 
@@ -551,10 +558,9 @@ static void G_ClientDie(g_entity_t *ent, g_entity_t *attacker, uint32_t mod) {
     G_ClientCorpse_Die(ent, attacker, mod);
   } else {
     G_MulticastSound(&(const g_play_sound_t) {
-      .index = g_media.sounds.death,
+      .index = g_media.sounds.death[Randomi() % lengthof(g_media.sounds.death)],
       .entity = ent,
       .origin = &ent->s.origin, // send the origin in case of fast respawn
-      .atten = SOUND_ATTEN_LINEAR
     }, MULTICAST_PHS);
 
     const float r = Randomf();
@@ -570,6 +576,7 @@ static void G_ClientDie(g_entity_t *ent, g_entity_t *attacker, uint32_t mod) {
 
     ent->health = CLIENT_CORPSE_HEALTH;
     ent->Die = G_ClientCorpse_Die;
+    ent->Pain = G_ClientCorpse_Pain;
   }
 
   uint32_t nade_hold_time = cl->grenade_hold_time;
@@ -625,7 +632,7 @@ static void G_ClientDie(g_entity_t *ent, g_entity_t *attacker, uint32_t mod) {
  */
 static void G_Give(g_client_t *cl, char *it, int16_t quantity) {
 
-  if (!g_ascii_strcasecmp(it, "Health")) {
+  if (!q_strcasecmp(it, "Health")) {
     cl->entity->health = quantity;
     return;
   }
@@ -638,7 +645,7 @@ static void G_Give(g_client_t *cl, char *it, int16_t quantity) {
 
   const g_item_tag_t index = item->def.tag;
 
-  if (item->def.type == ITEM_WEAPON) { // weapons receive quantity as ammo
+  if (item->def.type == ITEM_TYPE_WEAPON) { // weapons receive quantity as ammo
     cl->inventory[index]++;
 
     if (item->def.ammo) {
@@ -671,7 +678,7 @@ static bool G_GiveLevelLocals(g_client_t *cl) {
     return false;
   }
 
-  g_strlcpy(buf, g_level.give, sizeof(buf));
+  q_strlcpy(buf, g_level.give, sizeof(buf));
 
   it = strtok(buf, ",");
 
@@ -681,11 +688,12 @@ static bool G_GiveLevelLocals(g_client_t *cl) {
       break;
     }
 
-    it = g_strstrip(it);
+    while (isspace((unsigned char) *it)) { it++; }
+    { char *_end = it + q_strlen(it) - 1; while (_end >= it && isspace((unsigned char) *_end)) { *_end-- = '\0'; } }
 
     if (*it != '\0') {
 
-      if ((q = strrchr(it, ' '))) {
+      if ((q = q_strrchr(it, ' '))) {
         quantity = atoi(q + 1);
 
         if (quantity > -1) { // valid quantity
@@ -1091,7 +1099,6 @@ static void G_ClientRespawn_(g_client_t *cl) {
     G_MulticastSound(&(const g_play_sound_t) {
       .index = teleport_sound,
       .origin = &ent->s.origin,
-      .atten = SOUND_ATTEN_LINEAR
     }, MULTICAST_PHS);
 
     G_SetAnimation(cl, ANIM_TORSO_STAND1, true);
@@ -1208,24 +1215,24 @@ void G_ClientBegin(g_client_t *cl) {
   if (g_level.intermission_time) {
     G_ClientToIntermission(cl);
   } else {
-    g_snprintf(welcome, sizeof(welcome), "^2Welcome to ^7%s", sv_hostname->string);
+    q_snprintf(welcome, sizeof(welcome), "^2Welcome to ^7%s", sv_hostname->string);
 
     if (*g_motd->string) {
       char motd[MAX_QPATH];
-      g_snprintf(motd, sizeof(motd), "\n%s^7", g_motd->string);
+      q_snprintf(motd, sizeof(motd), "\n%s^7", g_motd->string);
 
-      strncat(welcome, motd, sizeof(welcome) - strlen(welcome) - 1);
+      q_strlcat(welcome, motd, sizeof(welcome));
     }
 
-    strncat(welcome, "\n^2Gameplay is ^1", sizeof(welcome) - strlen(welcome) - 1);
-    strncat(welcome, G_GameplayName(g_level.gameplay), sizeof(welcome) - strlen(welcome) - 1);
+    q_strlcat(welcome, "\n^2Gameplay is ^1", sizeof(welcome));
+    q_strlcat(welcome, G_GameplayName(g_level.gameplay), sizeof(welcome));
 
     if (g_level.teams) {
-      strncat(welcome, "\n^2Teams are enabled", sizeof(welcome) - strlen(welcome) - 1);
+      q_strlcat(welcome, "\n^2Teams are enabled", sizeof(welcome));
     }
 
     if (g_level.ctf) {
-      strncat(welcome, "\n^2CTF is enabled", sizeof(welcome) - strlen(welcome) - 1);
+      q_strlcat(welcome, "\n^2CTF is enabled", sizeof(welcome));
     }
 
     // FIXME: Move these tidbits into ConfigStrings so that the client can display a menu
@@ -1252,7 +1259,7 @@ void G_SetClientHookStyle(g_client_t *cl) {
   g_hook_style_t hook_style;
 
   // respect user_info on default
-  if (!g_strcmp0(g_hook_style->string, "default")) {
+  if (!q_strcmp(g_hook_style->string, "default")) {
     hook_style = G_HookStyleByName(InfoString_Get(cl->persistent.user_info, "hook_style"));
   } else {
     hook_style = G_HookStyleByName(g_hook_style->string);
@@ -1269,12 +1276,12 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
 
   // check for malformed or illegal info strings
   if (!InfoString_Validate(user_info)) {
-    printf("invalid\n");
+    gi.Warn("Invalid user info\n");
     user_info = DEFAULT_USER_INFO;
   }
 
   // save off the user_info in case we want to check something later
-  const size_t len = strlen(user_info);
+  const size_t len = q_strlen(user_info);
   memmove(cl->user_info, user_info, len + 1);
   memmove(cl->persistent.user_info, user_info, len + 1);
 
@@ -1283,7 +1290,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
   // set name, use a temp buffer to compute length and crutch up bad names
   const char *s = InfoString_Get(user_info, "name");
 
-  g_strlcpy(name, s, sizeof(name));
+  q_strlcpy(name, s, sizeof(name));
 
   bool color = false;
   char *c = name;
@@ -1296,7 +1303,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
       break;
     }
 
-    if (StrIsColor(c)) {
+    if (q_striscolor(c)) {
       color = true;
       c += 2;
       continue;
@@ -1312,16 +1319,16 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
   }
 
   if (color) { // reset to white
-    g_strlcat(name, "^7", sizeof(name));
+    q_strlcat(name, "^7", sizeof(name));
   }
 
-  if (strncmp(cl->persistent.net_name, name, sizeof(cl->persistent.net_name))) {
+  if (q_strncmp(cl->persistent.net_name, name, sizeof(cl->persistent.net_name))) {
 
     if (*cl->persistent.net_name != '\0') {
       gi.BroadcastPrint(PRINT_MEDIUM, "%s changed name to %s\n", cl->persistent.net_name, name);
     }
 
-    g_strlcpy(cl->persistent.net_name, name, sizeof(cl->persistent.net_name));
+    q_strlcpy(cl->persistent.net_name, name, sizeof(cl->persistent.net_name));
   }
 
   const g_team_t *team = cl->persistent.team;
@@ -1331,7 +1338,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
     s = InfoString_Get(user_info, "skin");
 
     char *p;
-    if (strlen(s) && (p = strchr(s, '/'))) {
+    if (q_strlen(s) && (p = q_strchr(s, '/'))) {
       *p = 0;
       s = va("%s/%s", s, DEFAULT_TEAM_SKIN);
     } else {
@@ -1341,10 +1348,10 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
     s = InfoString_Get(user_info, "skin");
   }
 
-  if (strlen(s) && !strstr(s, "..")) { // something valid-ish was provided
-    g_strlcpy(cl->persistent.skin, s, sizeof(cl->persistent.skin));
+  if (q_strlen(s) && !q_strstr(s, "..")) { // something valid-ish was provided
+    q_strlcpy(cl->persistent.skin, s, sizeof(cl->persistent.skin));
   } else {
-    g_strlcpy(cl->persistent.skin, DEFAULT_USER_MODEL "/" DEFAULT_USER_SKIN, sizeof(cl->persistent.skin));
+    q_strlcpy(cl->persistent.skin, DEFAULT_USER_MODEL "/" DEFAULT_USER_SKIN, sizeof(cl->persistent.skin));
   }
 
   // set effect color
@@ -1355,7 +1362,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
 
     cl->persistent.color = -1;
 
-    if (strlen(s) && strcmp(s, "default")) { // not default
+    if (q_strlen(s) && q_strcmp(s, "default")) { // not default
       const int32_t hue = atoi(s);
       if (hue >= 0) {
         cl->persistent.color = Minf(hue, 361);
@@ -1393,28 +1400,28 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
     }
   }
 
-  gchar client_info[MAX_INFO_STRING_STRING] = { '\0' };
+  char client_info[MAX_INFO_STRING_STRING] = { '\0' };
 
   // build the client info string
-  g_strlcat(client_info, va("%d", team ? team->id : TEAM_NONE), sizeof(client_info));
+  q_strlcat(client_info, va("%d", team ? team->id : TEAM_NONE), sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, cl->persistent.net_name, sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, cl->persistent.net_name, sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, cl->persistent.skin, sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, cl->persistent.skin, sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, Color_Unparse(cl->persistent.shirt), sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, Color_Unparse(cl->persistent.shirt), sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, Color_Unparse(cl->persistent.pants), sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, Color_Unparse(cl->persistent.pants), sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, Color_Unparse(cl->persistent.helmet), sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, Color_Unparse(cl->persistent.helmet), sizeof(client_info));
 
-  g_strlcat(client_info, "\\", sizeof(client_info));
-  g_strlcat(client_info, va("%i", cl->persistent.color), sizeof(client_info));
+  q_strlcat(client_info, "\\", sizeof(client_info));
+  q_strlcat(client_info, va("%i", cl->persistent.color), sizeof(client_info));
 
   // send it to clients
   gi.SetConfigString(CS_CLIENTS + cl->ps.client, client_info);
@@ -1424,7 +1431,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
 
   if (cl->entity) {
     s = InfoString_Get(user_info, "active");
-    if (g_strcmp0(s, "0") == 0) {
+    if (q_strcmp(s, "0") == 0) {
       cl->entity->s.effects |= EF_INACTIVE;
     } else {
       cl->entity->s.effects &= ~(EF_INACTIVE);
@@ -1439,7 +1446,7 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
   G_SetClientHookStyle(cl);
 
   // stats guid
-  g_strlcpy(cl->persistent.guid, InfoString_Get(user_info, "guid"), sizeof(cl->persistent.guid));
+  q_strlcpy(cl->persistent.guid, InfoString_Get(user_info, "guid"), sizeof(cl->persistent.guid));
 }
 
 /**
@@ -1452,8 +1459,8 @@ void G_ClientUserInfoChanged(g_client_t *cl, const char *user_info) {
 bool G_ClientConnect(g_client_t *cl, char *user_info) {
 
   // check password
-  if (strlen(g_password->string) && !cl->ai) {
-    if (g_strcmp0(g_password->string, InfoString_Get(user_info, "password"))) {
+  if (q_strlen(g_password->string) && !cl->ai) {
+    if (q_strcmp(g_password->string, InfoString_Get(user_info, "password"))) {
       InfoString_Set(user_info, "rejmsg", "Password required or incorrect.");
       return false;
     }
@@ -1607,8 +1614,9 @@ static void G_ClientMove(g_client_t *cl, pm_cmd_t *cmd) {
     cl->ps.pm_state.type = PM_NORMAL;
   }
 
-  // copy the current gravity in
-  cl->ps.pm_state.gravity = g_level.gravity;
+  // hydrate the current movement parameters (gravity, accel, friction, speeds);
+  // a class-based mod could override fields here for per-player physics
+  cl->ps.pm_state.params = G_MovementParams();
 
   pm_move_t pm;
   memset(&pm, 0, sizeof(pm));
@@ -1750,27 +1758,31 @@ static void G_ClientMove(g_client_t *cl, pm_cmd_t *cmd) {
             damage = 1;
           }
 
+          damage = (int32_t) (damage * g_fall_damage->value); // scale fall damage; 0 disables it (cf. Quake2 DF_NO_FALLING)
+
           if (old_velocity.z <= PM_SPEED_FALL_FAR) {
             event = EV_CLIENT_FALL_FAR;
           } else {
             event = EV_CLIENT_FALL;
           }
 
-          cl->pain_time = g_level.time; // suppress pain sound
-          
-          // TODO: get normal from what we've landed on
-          G_Damage(&(g_damage_t) {
-            .target = ent,
-            .inflictor = NULL,
-            .attacker = NULL,
-            .dir = Vec3_Up(),
-            .point = ent->s.origin,
-            .normal = Vec3_Zero(),
-            .damage = damage,
-            .knockback = 0,
-            .flags = DMG_NO_ARMOR,
-            .mod = MOD_FALLING
-          });
+          if (damage >= 1) {
+            cl->pain_time = g_level.time; // suppress pain sound
+
+            // TODO: get normal from what we've landed on
+            G_Damage(&(g_damage_t) {
+              .target = ent,
+              .inflictor = NULL,
+              .attacker = NULL,
+              .dir = Vec3_Up(),
+              .point = ent->s.origin,
+              .normal = Vec3_Zero(),
+              .damage = damage,
+              .knockback = 0,
+              .flags = DMG_NO_ARMOR,
+              .mod = MOD_FALLING
+            });
+          }
         }
 
         ent->s.event = event;
@@ -1831,7 +1843,6 @@ static void G_ClientInventoryThink(g_client_t *cl) {
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.quad_expire,
         .entity = cl->entity,
-        .atten = SOUND_ATTEN_LINEAR
       }, MULTICAST_PHS);
       
       cl->quad_countdown_time += 1000;
@@ -1858,7 +1869,6 @@ static void G_ClientInventoryThink(g_client_t *cl) {
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.invisibility_expire,
         .entity = cl->entity,
-        .atten = SOUND_ATTEN_LINEAR
       }, MULTICAST_PHS);
     }
   }
@@ -1869,7 +1879,6 @@ static void G_ClientInventoryThink(g_client_t *cl) {
       G_MulticastSound(&(const g_play_sound_t) {
         .index = g_media.sounds.invulnerability_expire,
         .entity = cl->entity,
-        .atten = SOUND_ATTEN_LINEAR
       }, MULTICAST_PHS);
 
       cl->invulnerability_countdown_time += 1000;

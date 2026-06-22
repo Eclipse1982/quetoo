@@ -20,6 +20,7 @@
  */
 
 #include "s_local.h"
+#include "collision/cm_voxel.h"
 
 /**
  * @brief Returns effective gain for non-ambient samples.
@@ -58,95 +59,80 @@ void S_FreeChannel(int32_t c) {
   alSourceStop(s_context.sources[c]);
   alSourcei(s_context.sources[c], AL_BUFFER, 0);
 
+  const ALuint filter = s_context.channels[c].filter;
   memset(&s_context.channels[c], 0, sizeof(s_context.channels[c]));
+  s_context.channels[c].filter = filter;
 }
 
-#define SOUND_MAX_DISTANCE 2048.0
-
 /**
- * @brief Resolve gain, pitch and effects for the specified channel.
+ * @brief Resolve the frame-fade gain, pitch, and effects for the specified channel.
+ * @details Distance attenuation and 3D panning are handled by OpenAL.
+ * @param stage The sound stage.
  * @param ch The channel.
- * @return True if the channel is hearable, false otherwise.
+ * @return True if the channel is audible, false if it should be freed.
  */
 static bool S_SpatializeChannel(const s_stage_t *stage, s_channel_t *ch) {
 
-  if (ch->play.flags & S_PLAY_UI) {
-    ch->gain = 1.f;
-    ch->pitch = 1.f;
-    ch->filter = AL_NONE;
-    return true;
-  }
+  ch->gain = 1.f;
 
-  vec3_t delta;
-  float dist;
-  
-  if (ch->play.flags & S_PLAY_RELATIVE) {
-    delta = Vec3_NormalizeLength(ch->play.origin, &dist);
-  } else {
-    dist = Vec3_DistanceDir(ch->play.origin, stage->origin, &delta);
-  }
+  if (!(ch->play.flags & S_PLAY_UI)) {
 
-  float atten;
-  switch (ch->play.atten) {
-    case SOUND_ATTEN_NONE:
-    default:
-      atten = 0.f;
-      break;
-    case SOUND_ATTEN_LINEAR:
-      atten = 1.f;
-      break;
-    case SOUND_ATTEN_SQUARE:
-      atten = 2.f;
-      break;
-    case SOUND_ATTEN_CUBIC:
-      atten = 4.f;
-      break;
-  }
-
-  const float frac = dist * atten / SOUND_MAX_DISTANCE;
-
-  ch->gain = 1.f - frac;
-
-  // fade out frame sounds if they are no longer in the frame
-  if (ch->start_time) {
-    if (ch->play.flags & S_PLAY_FRAME) {
+    // fade out frame sounds that are no longer being submitted
+    if (ch->start_time && (ch->play.flags & S_PLAY_FRAME)) {
       if (ch->timestamp != stage->ticks) {
         const uint32_t delta = stage->ticks - ch->timestamp;
 
         if (delta > 250) {
-          return false; // x faded out
+          return false;
         }
 
-        ch->gain *= 1.f - (delta / 250.f);
+        ch->gain = 1.f - (delta / 250.f);
       }
     }
   }
 
-  ch->pitch = 1.f;
-  ch->filter = AL_NONE;
+  if (ch->play.gain) {
+    ch->gain *= ch->play.gain;
+  }
 
-  // adjust pitch in liquids
+  ch->pitch = 1.f;
+
   if (stage->contents & CONTENTS_MASK_LIQUID) {
     ch->pitch = .5f;
   }
 
-  // offset pitch by sound-requested offset
   if (ch->play.pitch) {
     const float octaves = (float) pow(2.0, 0.69314718 * ((float) ch->play.pitch / TONES_PER_OCTAVE));
     ch->pitch *= octaves;
   }
 
-  // apply sound effects
   if (s_context.effects.loaded) {
+    const uint32_t delta = s_context.prev_ticks ? stage->ticks - s_context.prev_ticks : 0;
 
-    if (ch->play.flags & S_PLAY_UNDERWATER) {
-      ch->filter = s_context.effects.underwater;
-    } else if (ch->play.flags & S_PLAY_OCCLUDED) {
-      ch->filter = s_context.effects.occluded;
+    // Underwater: 300 ms transition, heavy lowpass (muffled and dark)
+    {
+      const float target = (ch->play.flags & S_PLAY_UNDERWATER) ? 1.f : 0.f;
+      const float step = delta / 300.f;
+      ch->underwater = Clampf(ch->underwater + (target > ch->underwater ? step : -step), 0.f, 1.f);
+    }
+
+    // Occlusion: 300 ms transition, extreme HF cut (through-wall muffle)
+    {
+      const float target = (ch->play.flags & S_PLAY_OCCLUDED) ? 1.f : 0.f;
+      const float step = delta / 300.f;
+      ch->occlusion = Clampf(ch->occlusion + (target > ch->occlusion ? step : -step), 0.f, 1.f);
+    }
+
+    // Combine both into a single filter by multiplying gains; only one AL_DIRECT_FILTER slot exists per source.
+    {
+      const float gain   = Mixf(1.f, 0.66f,  ch->underwater) * Mixf(1.f, 0.33f, ch->occlusion);
+      const float gainhf = Mixf(1.f, 0.33f,  ch->underwater) * Mixf(1.f, 0.88f, ch->occlusion);
+      alFilterf(ch->filter, AL_LOWPASS_GAIN,   gain);
+      alFilterf(ch->filter, AL_LOWPASS_GAINHF, gainhf);
     }
   }
 
-  return ch->gain > 0.f;
+  return true;
 }
 
 /**
@@ -155,7 +141,8 @@ static bool S_SpatializeChannel(const s_stage_t *stage, s_channel_t *ch) {
 void S_MixChannels(const s_stage_t *stage) {
 
   if (s_doppler->modified) {
-    alDopplerFactor(.05f * s_doppler->value);
+    alDopplerFactor(s_doppler->value);
+    s_doppler->modified = false;
   }
 
   alListenerfv(AL_POSITION, stage->origin.xyz);
@@ -169,6 +156,26 @@ void S_MixChannels(const s_stage_t *stage) {
     alListenerfv(AL_VELOCITY, stage->velocity.xyz);
   } else {
     alListenerfv(AL_VELOCITY, Vec3_Zero().xyz);
+  }
+
+  if (s_context.effects.loaded) {
+    const cm_voxel_t *voxel = Cm_VoxelForPoint(stage->origin);
+    const float r = voxel ? voxel->occlusion : 0.f;
+    if (r != s_context.reverb) {
+      s_context.reverb = r;
+      ALenum type;
+      alGetEffecti(s_context.effects.reverb, AL_EFFECT_TYPE, &type);
+      if (type == AL_EFFECT_EAXREVERB) {
+        alEffectf(s_context.effects.reverb, AL_EAXREVERB_GAIN, 0.32f * r);
+        alEffectf(s_context.effects.reverb, AL_EAXREVERB_DECAY_TIME, 0.1f + 2.4f * r);
+        alEffectf(s_context.effects.reverb, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, r);
+      } else {
+        alEffectf(s_context.effects.reverb, AL_REVERB_GAIN, 0.32f * r);
+        alEffectf(s_context.effects.reverb, AL_REVERB_DECAY_TIME, 0.1f + 2.4f * r);
+        alEffectf(s_context.effects.reverb, AL_REVERB_ROOM_ROLLOFF_FACTOR, r);
+      }
+      alAuxiliaryEffectSloti(s_context.effects.reverb_slot, AL_EFFECTSLOT_EFFECT, (ALint) s_context.effects.reverb);
+    }
   }
 
   s_context.num_active_channels = 0;
@@ -213,7 +220,10 @@ void S_MixChannels(const s_stage_t *stage) {
     alSourcef(src, AL_PITCH, ch->pitch);
 
     if (s_context.effects.loaded) {
-      alSourcei(src, AL_DIRECT_FILTER, ch->filter);
+      alSourcei(src, AL_DIRECT_FILTER, (ALint) ch->filter);
+      alSourcef(src, AL_AIR_ABSORPTION_FACTOR, 0.025f); // 0.05 dB/m × (1 m / 40 units)
+      const ALuint send = (ch->play.flags & S_PLAY_UI) ? AL_EFFECTSLOT_NULL : (ALuint) s_context.effects.reverb_slot;
+      alSource3i(src, AL_AUXILIARY_SEND_FILTER, (ALint) send, 0, AL_FILTER_NULL);
     }
 
     if (ch->start_time == 0) {
@@ -226,6 +236,10 @@ void S_MixChannels(const s_stage_t *stage) {
       } else {
         alSourcei(src, AL_SOURCE_RELATIVE, 0);
       }
+
+      alSourcef(src, AL_ROLLOFF_FACTOR, 1.f);
+      alSourcef(src, AL_REFERENCE_DISTANCE, 256.f);
+      alSourcef(src, AL_MAX_DISTANCE, 2048.f);
 
       if (ch->play.flags & S_PLAY_LOOP) {
         alSourcei(src, AL_LOOPING, 1);
@@ -253,6 +267,8 @@ void S_MixChannels(const s_stage_t *stage) {
 
     s_context.num_active_channels++;
   }
+
+  s_context.prev_ticks = stage->ticks;
 }
 
 /**

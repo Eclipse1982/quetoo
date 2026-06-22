@@ -141,18 +141,44 @@ cvar_t *g_hook_auto_refire;
 cvar_t *g_hook_distance;
 cvar_t *g_hook_pull_speed;
 cvar_t *g_hook_refire;
+cvar_t *g_hook_sky;
 cvar_t *g_hook_speed;
 cvar_t *g_hook_style;
 cvar_t *g_frag_limit;
 cvar_t *g_friendly_fire;
 cvar_t *g_gameplay;
+
+// player movement parameters (hydrated into pm_params_t by G_MovementParams)
+cvar_t *g_air_acceleration;
+cvar_t *g_air_friction;
+cvar_t *g_air_speed;
+cvar_t *g_duck_speed;
+cvar_t *g_duck_stand_speed;
 cvar_t *g_gravity;
+cvar_t *g_ground_acceleration;
+cvar_t *g_ground_acceleration_slick;
+cvar_t *g_ground_friction;
+cvar_t *g_ground_friction_slick;
+cvar_t *g_ground_speed;
+cvar_t *g_jump_speed;
+cvar_t *g_ladder_acceleration;
+cvar_t *g_ladder_friction;
+cvar_t *g_ladder_speed;
+cvar_t *g_spectator_acceleration;
+cvar_t *g_spectator_friction;
+cvar_t *g_spectator_speed;
+cvar_t *g_stop_speed;
+cvar_t *g_water_acceleration;
+cvar_t *g_water_friction;
+cvar_t *g_water_gravity;
+cvar_t *g_water_jump_speed;
+cvar_t *g_water_speed;
 cvar_t *g_motd;
 cvar_t *g_num_teams;
 cvar_t *g_password;
 cvar_t *g_player_projectile;
-cvar_t *g_random_map;
 cvar_t *g_respawn_protection;
+cvar_t *g_fall_damage;
 cvar_t *g_self_damage;
 cvar_t *g_self_knockback;
 cvar_t *g_show_attacker_stats;
@@ -246,16 +272,16 @@ void G_SetTeamNames(void) {
   for (int32_t i = 0; i < MAX_TEAMS; i++) {
 
     if (i != TEAM_RED) {
-      g_strlcat(team_info, "\\", sizeof(team_info));
+      q_strlcat(team_info, "\\", sizeof(team_info));
     }
 
-    g_strlcat(team_info, va("%d", g_team_list[i].id), sizeof(team_info));
-    g_strlcat(team_info, "\\", sizeof(team_info));
-    g_strlcat(team_info, g_team_list[i].name, sizeof(team_info));
-    g_strlcat(team_info, "\\", sizeof(team_info));
-    g_strlcat(team_info, va("%d", g_team_list[i].color), sizeof(team_info));
-    g_strlcat(team_info, "\\", sizeof(team_info));
-    g_strlcat(team_info, Color_Unparse(g_team_list[i].shirt), sizeof(team_info));
+    q_strlcat(team_info, va("%d", g_team_list[i].id), sizeof(team_info));
+    q_strlcat(team_info, "\\", sizeof(team_info));
+    q_strlcat(team_info, g_team_list[i].name, sizeof(team_info));
+    q_strlcat(team_info, "\\", sizeof(team_info));
+    q_strlcat(team_info, va("%d", g_team_list[i].color), sizeof(team_info));
+    q_strlcat(team_info, "\\", sizeof(team_info));
+    q_strlcat(team_info, Color_Unparse(g_team_list[i].shirt), sizeof(team_info));
   }
 
   gi.SetConfigString(CS_TEAM_INFO, team_info);
@@ -277,7 +303,7 @@ void G_ResetItems(void) {
       continue;
     }
 
-    if (ent->item->def.type == ITEM_TECH) {
+    if (ent->item->def.type == ITEM_TYPE_TECH) {
       G_FreeEntity(ent);
       continue;
     }
@@ -293,7 +319,7 @@ void G_ResetItems(void) {
  */
 void G_CheckHook(void) {
 
-  if (g_strcmp0(g_hook->string, "default")) { // check cvar first
+  if (q_strcmp(g_hook->string, "default")) { // check cvar first
     g_level.hook = !!g_hook->integer;
   } else if (g_level.hook_map != -1) { // check maps.lst
     g_level.hook = (g_level.hook_map == -1) ? g_level.ctf : !!g_level.hook_map;
@@ -317,7 +343,7 @@ void G_CheckHook(void) {
  */
 void G_CheckTechs(void) {
 
-  if (g_strcmp0(g_techs->string, "default")) { // check cvar first
+  if (q_strcmp(g_techs->string, "default")) { // check cvar first
     g_level.techs = !!g_techs->integer;
   } else if (g_level.techs_map != -1) { // check maps.lst
     g_level.techs = (g_level.techs_map == -1) ? g_level.ctf : !!g_level.techs_map;
@@ -450,13 +476,13 @@ void G_MuteClient(char *name, bool mute) {
  */
 static void G_PostStats(void) {
 
-  gi.PostStats((g_frag_t *) g_level.frags->data, g_level.frags->len,
-               (g_capture_t *) g_level.captures->data, g_level.captures->len);
+  gi.PostStats((g_frag_t *) g_level.frags->elements, (int32_t) g_level.frags->count,
+               (g_capture_t *) g_level.captures->elements, (int32_t) g_level.captures->count);
 
-  g_array_free(g_level.frags, true);
+  release(g_level.frags);
   g_level.frags = NULL;
 
-  g_array_free(g_level.captures, true);
+  release(g_level.captures);
   g_level.captures = NULL;
 }
 
@@ -464,7 +490,7 @@ static void G_PostStats(void) {
  * @brief Starts an intermission sequence, moving all clients to the intermission viewpoint
  * and selecting the next map.
  */
-static void G_BeginIntermission(const char *map) {
+static void G_BeginIntermission(void) {
 
   if (g_level.intermission_time) {
     return; // already activated
@@ -513,22 +539,13 @@ static void G_BeginIntermission(const char *map) {
     .index = g_media.sounds.roar
   }, MULTICAST_PHS_R);
 
-  // stay on same level if not provided
-  g_level.next_map = map ?: g_level.name;
 }
 
 /**
  * @brief The time limit, frag limit, etc.. has been exceeded.
  */
 static void G_EndLevel(void) {
-
-  const g_map_list_map_t *map = G_MapList_Next();
-
-  if (map) {
-    G_BeginIntermission(map->name);
-  } else {
-    G_BeginIntermission(NULL);
-  }
+  G_BeginIntermission();
 }
 
 /**
@@ -549,11 +566,49 @@ static char *G_FormatTime(uint32_t time) {
     c = "^7";
   }
 
-  g_snprintf(formatted_time, sizeof(formatted_time), "%s%2u:%02u", c, m, s);
+  q_snprintf(formatted_time, sizeof(formatted_time), "%s%2u:%02u", c, m, s);
 
   last_time = time;
 
   return formatted_time;
+}
+
+/**
+ * @brief Factory for `pm_params_t`, hydrated fresh from the g_* movement cvars at
+ * each `Pm_Move` call site. Gravity carries map/worldspawn precedence, so it is
+ * taken from `g_level`. Values are passed through verbatim; `Pm_Move` performs all
+ * sanitization (clamping, divide-by-zero guards).
+ */
+pm_params_t G_MovementParams(void) {
+  return (pm_params_t) {
+    .gravity = g_level.gravity,
+    .gravity_water = g_water_gravity->value,
+
+    .accel_ground = g_ground_acceleration->value,
+    .accel_ground_slick = g_ground_acceleration_slick->value,
+    .accel_air = g_air_acceleration->value,
+    .accel_water = g_water_acceleration->value,
+    .accel_spectator = g_spectator_acceleration->value,
+    .accel_ladder = g_ladder_acceleration->value,
+
+    .friction_ground = g_ground_friction->value,
+    .friction_ground_slick = g_ground_friction_slick->value,
+    .friction_air = g_air_friction->value,
+    .friction_water = g_water_friction->value,
+    .friction_spectator = g_spectator_friction->value,
+    .friction_ladder = g_ladder_friction->value,
+
+    .speed_ground = g_ground_speed->value,
+    .speed_air = g_air_speed->value,
+    .speed_water = g_water_speed->value,
+    .speed_ladder = g_ladder_speed->value,
+    .speed_spectator = g_spectator_speed->value,
+    .speed_stop = g_stop_speed->value,
+    .speed_jump = g_jump_speed->value,
+    .speed_ducked = g_duck_speed->value,
+    .speed_duck_stand = g_duck_stand_speed->value,
+    .speed_water_jump = g_water_jump_speed->value,
+  };
 }
 
 /**
@@ -677,7 +732,7 @@ static void G_CheckRules(void) {
     gi.BroadcastPrint(PRINT_HIGH, "Hook style has been changed to %s\n", g_hook_style->string);
   }
 
-  if (g_gravity->modified) { // set gravity, G_ClientMove will read it
+  if (g_gravity->modified) { // G_MovementParams() reads g_level.gravity each move
     g_gravity->modified = false;
 
     g_level.gravity = g_gravity->integer;
@@ -688,7 +743,7 @@ static void G_CheckRules(void) {
 
     int32_t num_teams;
 
-    if (!g_strcmp0(g_num_teams->string, "default")) {
+    if (!q_strcmp(g_num_teams->string, "default")) {
       num_teams = -1; // G_InitNumTeams will pick this up
     } else {
       num_teams = Clampf(g_num_teams->integer, 2, MAX_TEAMS);
@@ -784,7 +839,7 @@ static void G_CheckRules(void) {
           continue;
         }
 
-        if (ent->item->def.type != ITEM_WEAPON) {
+        if (ent->item->def.type != ITEM_TYPE_WEAPON) {
           continue;
         }
 
@@ -807,19 +862,6 @@ static void G_CheckRules(void) {
   }
 }
 
-/**
- * @brief Console command handler that loads the next map after an intermission.
- */
-static void G_NextMap_f(void) {
-
-  gi.Cbuf(va("map %s\n", g_level.next_map));
-
-  g_level.next_map = NULL;
-  g_level.intermission_time = 0;
-
-  G_EndClientFrames();
-}
-
 #define INTERMISSION (10.0 * 1000) // intermission duration
 
 /**
@@ -834,7 +876,11 @@ static void G_Frame(void) {
   // check for level change after running intermission
   if (g_level.intermission_time) {
     if (g_level.time > g_level.intermission_time + INTERMISSION) {
-      G_NextMap_f();
+      g_level.intermission_time = 0;
+
+      gi.Cbuf("next_map\n");
+
+      G_EndClientFrames();
       return;
     }
   }
@@ -869,13 +915,13 @@ static const char *G_GameName(void) {
   static char name[64];
   const size_t size = sizeof(name);
 
-  g_strlcpy(name, G_GameplayName(g_level.gameplay), size);
+  q_strlcpy(name, G_GameplayName(g_level.gameplay), size);
 
   // teams are implied for capture the flag
   if (g_level.ctf) {
-    g_strlcat(name, " CTF", size);
+    q_strlcat(name, " CTF", size);
   } else if (g_level.teams) {
-    g_strlcpy(name, va("Team %s", name), size);
+    q_strlcpy(name, va("Team %s", name), size);
   }
 
   return name;
@@ -1055,17 +1101,44 @@ void G_Init(void) {
   g_hook_distance = gi.AddCvar("g_hook_distance", va("%.1f", PM_HOOK_DEF_DIST), 0, "The maximum distance the hook will travel.");
   g_hook_pull_speed = gi.AddCvar("g_hook_pull_speed", "800", 0, "The speed that you get pulled towards the hook.");
   g_hook_refire = gi.AddCvar("g_hook_refire", "0.25", 0, "The refire delay on the grapple hook in seconds.");
+  g_hook_sky = gi.AddCvar("g_hook_sky", "0", CVAR_SERVER_INFO, "If enabled, the grapple hook attaches to sky surfaces rather than detaching.");
   g_hook_speed = gi.AddCvar("g_hook_speed", "1200", 0, "The speed that the hook will fly at.");
   g_frag_limit = gi.AddCvar("g_frag_limit", "30", CVAR_SERVER_INFO, "The frag limit per level.");
   g_friendly_fire = gi.AddCvar("g_friendly_fire", "1", CVAR_SERVER_INFO, "Factor of how much damage can be dealt to teammates.");
   g_gameplay = gi.AddCvar("g_gameplay", "default", CVAR_SERVER_INFO, "Selects deathmatch, instagib or arena combat.");
+
+  // player movement parameters (hydrated into pm_params_t by G_MovementParams)
+  g_air_acceleration = gi.AddCvar("g_air_acceleration", "2.0", 0, "Acceleration applied while airborne. Default 2.0; set 0 for classic-Quake2 movement.");
+  g_air_friction = gi.AddCvar("g_air_friction", "0.125", 0, "Friction applied while airborne. Default 0.125; set 0 to remove air drag.");
+  g_air_speed = gi.AddCvar("g_air_speed", "350", 0, "Wish-speed cap while airborne. Default 350.");
+  g_duck_speed = gi.AddCvar("g_duck_speed", "140.0", 0, "Maximum ground speed while ducked. Default 140.0.");
+  g_duck_stand_speed = gi.AddCvar("g_duck_stand_speed", "200.0", 0, "Rate the view rises/falls when standing/ducking. Default 200.0.");
   g_gravity = gi.AddCvar("g_gravity", "800", CVAR_SERVER_INFO, NULL);
+  g_ground_acceleration = gi.AddCvar("g_ground_acceleration", "10.0", 0, "Ground acceleration. Default 10.0.");
+  g_ground_acceleration_slick = gi.AddCvar("g_ground_acceleration_slick", "4.375", 0, "Ground acceleration on slick surfaces. Default 4.375.");
+  g_ground_friction = gi.AddCvar("g_ground_friction", "6.0", 0, "Ground friction. Default 6.0.");
+  g_ground_friction_slick = gi.AddCvar("g_ground_friction_slick", "2.0", 0, "Ground friction on slick surfaces. Default 2.0.");
+  g_ground_speed = gi.AddCvar("g_ground_speed", "300.0", 0, "Maximum ground running speed. Default 300.0.");
+  g_jump_speed = gi.AddCvar("g_jump_speed", "270.0", 0, "Upward velocity imparted by a jump. Default 270.0.");
+  g_ladder_acceleration = gi.AddCvar("g_ladder_acceleration", "16.0", 0, "Acceleration while on ladders. Default 16.0.");
+  g_ladder_friction = gi.AddCvar("g_ladder_friction", "5.0", 0, "Friction while on ladders. Default 5.0.");
+  g_ladder_speed = gi.AddCvar("g_ladder_speed", "125.0", 0, "Maximum ladder-climbing speed. Default 125.0.");
+  g_spectator_acceleration = gi.AddCvar("g_spectator_acceleration", "2.5", 0, "Spectator free-fly acceleration. Default 2.5.");
+  g_spectator_friction = gi.AddCvar("g_spectator_friction", "2.5", 0, "Spectator free-fly friction. Default 2.5.");
+  g_spectator_speed = gi.AddCvar("g_spectator_speed", "500.0", 0, "Maximum spectator free-fly speed. Default 500.0.");
+  g_stop_speed = gi.AddCvar("g_stop_speed", "100.0", 0, "Speed below which friction is amplified to stop the player. Default 100.0.");
+  g_water_acceleration = gi.AddCvar("g_water_acceleration", "3.0", 0, "Acceleration applied underwater. Default 3.0.");
+  g_water_friction = gi.AddCvar("g_water_friction", "2.0", 0, "Friction applied underwater. Default 2.0.");
+  g_water_gravity = gi.AddCvar("g_water_gravity", "0.33", 0, "Fraction of gravity applied underwater. Default 0.33.");
+  g_water_jump_speed = gi.AddCvar("g_water_jump_speed", "420.0", 0, "Upward velocity when jumping out of water. Default 420.0.");
+  g_water_speed = gi.AddCvar("g_water_speed", "140.0", 0, "Maximum swimming speed. Default 140.0.");
+
   g_num_teams = gi.AddCvar("g_num_teams", "default", CVAR_SERVER_INFO, "The number of teams allowed. By default, picks the valid amount for the map, or 2.");
   g_motd = gi.AddCvar("g_motd", "", CVAR_SERVER_INFO, "Message of the day, shown to clients on initial connect.");
   g_password = gi.AddCvar("g_password", "", CVAR_USER_INFO, "The server password.");
   g_player_projectile = gi.AddCvar("g_player_projectile", "1", CVAR_SERVER_INFO, "Scales player velocity to projectiles.");
-  g_random_map = gi.AddCvar("g_random_map", "0", 0, "Enables map shuffling.");
   g_respawn_protection = gi.AddCvar("g_respawn_protection", "0", 0, "Respawn protection in seconds.");
+  g_fall_damage = gi.AddCvar("g_fall_damage", "1", CVAR_SERVER_INFO, "Scales fall damage. 0 disables fall damage entirely (cf. Quake2 DF_NO_FALLING).");
   g_self_damage = gi.AddCvar("g_self_damage", "1", CVAR_SERVER_INFO, "Scales self-inflicted damage (rocket splash, grenade splash, etc)");
   g_self_knockback = gi.AddCvar("g_self_knockback", "1", CVAR_SERVER_INFO, "Scales self-inflicted knockback (rocket jump, plasma climb, etc)");
   g_show_attacker_stats = gi.AddCvar("g_show_attacker_stats", "0", CVAR_SERVER_INFO, "Allows can see their attackers' health and armor when they die.");
@@ -1077,19 +1150,24 @@ void G_Init(void) {
   g_weapon_respawn_time = gi.AddCvar("g_weapon_respawn_time", "5", CVAR_SERVER_INFO, "Weapon respawn interval in seconds.");
   g_weapon_stay = gi.AddCvar("g_weapon_stay", "0", CVAR_SERVER_INFO, "If enabled, weapons will remain when picked up rather than respawn with delay.");
 
-  G_Ai_Init(); // initialize the AI
-
-  G_MapList_Init();
+  G_Ai_Init();
 
   // set these to false to avoid spurious game restarts and alerts on init
-  g_gameplay->modified =
-      g_ctf->modified =
-      g_teams->modified =
-      g_num_teams->modified =
-      g_techs->modified =
+  g_capture_limit->modified =
       g_cheats->modified =
+      g_ctf->modified =
       g_frag_limit->modified =
-      g_capture_limit->modified =
+      g_friendly_fire->modified =
+      g_gameplay->modified =
+      g_hook_pull_speed->modified =
+      g_hook_speed->modified =
+      g_hook_style->modified =
+      g_hook->modified =
+      g_num_teams->modified =
+      g_self_damage->modified =
+      g_self_knockback->modified =
+      g_teams->modified =
+      g_techs->modified =
       g_time_limit->modified =
       g_weapon_stay->modified = false;
 
@@ -1108,8 +1186,6 @@ void G_Init(void) {
 void G_Shutdown(void) {
 
   gi.Print("Game module shutdown...\n");
-
-  G_MapList_Shutdown();
   
   G_Ai_Shutdown();
 

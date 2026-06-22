@@ -24,7 +24,9 @@
 #include "r_types.h"
 
 extern cvar_t *r_ambient;
+extern cvar_t *r_ambient_occlusion;
 extern cvar_t *r_anisotropy;
+extern cvar_t *r_antialias;
 extern cvar_t *r_bloom;
 extern cvar_t *r_bloom_iterations;
 extern cvar_t *r_bloom_threshold;
@@ -33,9 +35,12 @@ extern cvar_t *r_draw_scale;
 extern cvar_t *r_finish;
 extern cvar_t *r_framebuffer_scale;
 extern cvar_t *r_fullscreen;
+extern cvar_t *r_fullscreen_width;
+extern cvar_t *r_fullscreen_height;
 extern cvar_t *r_hardness;
 extern cvar_t *r_lighting_distance;
 extern cvar_t *r_modulate;
+extern cvar_t *r_modulate_mesh;
 extern cvar_t *r_saturation;
 extern cvar_t *r_parallax;
 extern cvar_t *r_parallax_shadow;
@@ -207,6 +212,11 @@ typedef struct {
     float modulate;
 
     /**
+     * @brief The light modulation scalar for mesh models (multiplies `modulate` just for mesh models).
+     */
+    float modulate_mesh;
+
+    /**
      * @brief The saturation scalar.
      */
     float saturation;
@@ -215,6 +225,11 @@ typedef struct {
      * @brief The caustics intensity scalar.
      */
     float caustics;
+
+    /**
+     * @brief The ambient occlusion intensity scalar (0 = disabled, 1 = full).
+     */
+    float ambient_occlusion;
 
     /**
      * @brief Distance threshold beyond which vertex lighting is used.

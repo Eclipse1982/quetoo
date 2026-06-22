@@ -24,6 +24,8 @@
 console_t cl_console;
 console_t cl_chat_console;
 
+static console_t cl_notify_console;
+
 static cvar_t *cl_console_height;
 static cvar_t *cl_draw_console_background_alpha;
 
@@ -90,8 +92,8 @@ static void Cl_DrawConsole_Buffer(void) {
   color_t color = color_white;
   for (size_t i = 0; i < count; i++) {
     R_Draw2DString(0, y, lines[i], color);
-    color = ColorEsc(StrrColor(lines[i]));
-    g_free(lines[i]);
+    color = ColorEsc(q_strrcolor(lines[i]));
+    Mem_Free(lines[i]);
     y += ch;
   }
 }
@@ -155,7 +157,7 @@ void Cl_DrawConsole(void) {
 }
 
 /**
- * @brief Draws the last few lines of output transparently over the game top
+ * @brief Draws the last few lines of console output over the game.
  */
 void Cl_DrawNotify(void) {
   GLint cw, ch;
@@ -166,26 +168,23 @@ void Cl_DrawNotify(void) {
 
   R_BindFont("small", &cw, &ch);
 
-  console_t con = {
-    .width = r_context.w / cw,
-    .height = Clampf(cl_notify_lines->integer, 1, 12),
-    .level = (PRINT_MEDIUM | PRINT_HIGH),
-  };
+  cl_notify_console.width = r_context.w / cw;
+  cl_notify_console.height = Clampf(cl_notify_lines->integer, 1, 12);
+  cl_notify_console.level = (PRINT_MEDIUM | PRINT_HIGH);
 
-  if (quetoo.ticks > cl_notify_time->value * 1000) {
-    con.whence = quetoo.ticks - cl_notify_time->value * 1000;
-  }
+  const uint32_t notify_millis = cl_notify_time->value * 1000;
+  cl_notify_console.whence = Maxi(quetoo.ticks - notify_millis, cls.connect_time);
 
-  char *lines[con.height];
-  const size_t count = Con_Tail(&con, lines, con.height);
+  char *lines[cl_notify_console.height];
+  const size_t count = Con_Tail(&cl_notify_console, lines, cl_notify_console.height);
 
   GLint y = 0;
 
   color_t color = color_white;
   for (size_t i = 0; i < count; i++) {
     R_Draw2DString(0, y, lines[i], color);
-    color = ColorEsc(StrrColor(lines[i]));
-    g_free(lines[i]);
+    color = ColorEsc(q_strrcolor(lines[i]));
+    Mem_Free(lines[i]);
     y += ch;
   }
 
@@ -208,7 +207,7 @@ void Cl_DrawChat(void) {
   if (cl_draw_chat->value && cl_chat_console.height) {
 
     if (cls.key_state.dest == KEY_CHAT) {
-      cl_chat_console.whence = 0;
+      cl_chat_console.whence = cls.connect_time;
     } else if (quetoo.ticks > cl_chat_time->value * 1000) {
       cl_chat_console.whence = quetoo.ticks - cl_chat_time->value * 1000;
     }
@@ -219,8 +218,8 @@ void Cl_DrawChat(void) {
     color_t color = color_white;
     for (size_t i = 0; i < count; i++) {
       R_Draw2DString(0, y, lines[i], color);
-      color = ColorEsc(StrrColor(lines[i]));
-      g_free(lines[i]);
+      color = ColorEsc(q_strrcolor(lines[i]));
+      Mem_Free(lines[i]);
       y += ch;
     }
   }
@@ -254,9 +253,9 @@ void Cl_DrawChat(void) {
  * @brief Outputs a stripped (color-code-free) console string to stdout.
  */
 static void Cl_Print(const console_string_t *str) {
-  char stripped[strlen(str->chars) + 1];
+  char stripped[q_strlen(str->chars) + 1];
 
-  StrStrip(str->chars, stripped);
+  q_strcolorstrip(str->chars, stripped);
   fputs(stripped, stdout);
 }
 
@@ -315,9 +314,9 @@ static void Cl_MessageMode2_f(void) {
  * @brief Generate a backtrace.
  */
 static void Cl_Backtrace_f(void) {
-  GString *backtrace = Sys_Backtrace(0, UINT32_MAX);
-  Com_Print("%s\n", backtrace->str);
-  g_string_free(backtrace, true);
+  char *backtrace = Sys_Backtrace(0, UINT32_MAX);
+  Com_Print("%s\n", backtrace);
+  free(backtrace);
 }
 
 /**
